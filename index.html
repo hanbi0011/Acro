@@ -241,7 +241,7 @@
     resize: vertical;
   }
 
-  /* Stats Grid */
+  /* Stats Grid (6칸: 전체 + 5개 공정) */
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -252,7 +252,7 @@
   }
   @media (min-width: 720px) {
     .stats-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
   }
   .stat-card {
@@ -410,6 +410,7 @@
   .pill.rental { background: #fef3c7; color: #92400e; }
   .pill.st-wait { background: #fff7ed; color: #c2410c; }
   .pill.st-work { background: #eff6ff; color: #1d4ed8; }
+  .pill.st-assemble { background: #f5f3ff; color: #6d28d9; }
   .pill.st-done { background: #ecfdf5; color: #047857; }
 
   .v-meta {
@@ -756,6 +757,11 @@
       <div class="stat-num" id="cnt-PAINT">0</div>
       <div class="stat-bottom"><span>열처리·도장</span></div>
     </div>
+    <div class="stat-card" id="stat-조립 대기" data-status="조립 대기">
+      <div class="stat-top"><span>조립 대기</span><span>🔧</span></div>
+      <div class="stat-num" id="cnt-ASSEMBLY">0</div>
+      <div class="stat-bottom"><span>부품 조립·마무리</span></div>
+    </div>
     <div class="stat-card" id="stat-출고 대기·완료" data-status="출고 대기·완료">
       <div class="stat-top"><span>출고 대기·완료</span><span>✅</span></div>
       <div class="stat-num" id="cnt-DONE">0</div>
@@ -866,6 +872,7 @@
             <option value="입고·견적 대기">입고·견적 대기</option>
             <option value="판금 진행">판금 진행</option>
             <option value="도장 진행">도장 진행</option>
+            <option value="조립 대기">조립 대기</option>
             <option value="출고 대기·완료">출고 대기·완료</option>
           </select>
         </div>
@@ -890,7 +897,7 @@
         </div>
       </div>
 
-      <!-- 손상 부위 세분화 선택 (총 25개) -->
+      <!-- 손상 부위 세분화 선택 -->
       <div class="form-group">
         <label class="form-label">손상 부위 선택 (원터치 다중 선택)</label>
         <div id="damagePicker" class="damage-picker"></div>
@@ -1054,6 +1061,7 @@
   const MAX_PHOTOS_PER_TYPE = 30;
   const DEFAULT_ADMIN_PIN = 'ACRO-0000';
   const DEFAULT_SYNC_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyIckCGYOdiNi2-gIb60HfFcqJ8JuNudQpjPxbJIxkfXGSxo04m0dzVvtnzUZHS1oRL/exec';
+  const AUTO_REFRESH_MS = 30000; // 시트 → 앱 자동 갱신 주기 (30초)
 
   const memoryStore = {
     [STORAGE_KEY]: null,
@@ -1094,6 +1102,9 @@
   ];
 
   const EXCLUDED_PARTNERS = ['롯데렌터카 대전지점', '수입차 인증중고 딜러'];
+
+  /* 공정 상태 목록 (시트 L열 '공정상태' 값과 동일해야 합니다) */
+  const STATUS_LIST = ['입고·견적 대기', '판금 진행', '도장 진행', '조립 대기', '출고 대기·완료'];
 
   const DAMAGE_PARTS = [
     '앞범퍼',
@@ -1270,7 +1281,8 @@
     tempBeforePhotos: [],
     tempAfterPhotos: [],
     tempDamages: [],
-    uploadingCount: 0
+    uploadingCount: 0,
+    pendingWrites: 0
   };
 
   function nowFormatted() {
@@ -1434,11 +1446,13 @@
   function postToBackend(payload) {
     const url = (state.config.syncEndpoint || '').trim();
     if (!url) return Promise.resolve(null);
+    state.pendingWrites++;
     return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
-    }).then(res => res.json());
+    }).then(res => res.json())
+      .finally(() => { state.pendingWrites = Math.max(0, state.pendingWrites - 1); });
   }
 
   function parseRemoteVehicleList(data) {
@@ -1468,6 +1482,8 @@
           if (!silent) showToast('불러올 차량 목록 형식이 올바르지 않습니다.');
           return;
         }
+        /* 자동 갱신 도중 로컬 저장이 시작됐다면 덮어쓰지 않음 */
+        if (silent && state.pendingWrites > 0) return;
         state.vehicles = normalizeVehicles(list);
         saveStorage(false);
         renderAll();
@@ -1479,6 +1495,27 @@
       .finally(() => {
         isSyncingRemote = false;
       });
+  }
+
+  /* 시트 → 앱 자동 갱신: 모달이 열려 있거나 업로드/저장 중이면 건너뜀 */
+  function isAnyModalOpen() {
+    return Array.from(document.querySelectorAll('.modal-backdrop')).some(m => m.classList.contains('open'));
+  }
+
+  function startAutoRefresh() {
+    setInterval(() => {
+      if (document.hidden) return;
+      if (isAnyModalOpen()) return;
+      if (state.uploadingCount > 0 || state.pendingWrites > 0) return;
+      if ((state.config.syncEndpoint || '').trim()) {
+        fetchRemoteVehicles({ silent: true });
+      }
+    }, AUTO_REFRESH_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !isAnyModalOpen() && state.pendingWrites === 0 && (state.config.syncEndpoint || '').trim()) {
+        fetchRemoteVehicles({ silent: true });
+      }
+    });
   }
 
   function pushAllVehiclesToRemote() {
@@ -1538,6 +1575,15 @@
     return t;
   }
 
+  /* 공정 상태 정규화: 예전 값 변환 + '조립대기' 등 띄어쓰기 변형 허용 */
+  function sanitizeStatus(status) {
+    const s = String(status || '').trim();
+    if (!s) return '입고·견적 대기';
+    if (s === '정비·도장 진행') return '판금 진행';
+    if (s.replace(/\s+/g, '') === '조립대기') return '조립 대기';
+    return s;
+  }
+
   function normalizeVehicles(list) {
     return (list || []).map(v => {
       const dl = v.driveLinks || {};
@@ -1553,7 +1599,7 @@
         ...v,
         partner: sanitizePartnerName(v.partner),
         tech: sanitizeTechName(v.tech),
-        status: v.status === '정비·도장 진행' ? '판금 진행' : (v.status || '입고·견적 대기'),
+        status: sanitizeStatus(v.status),
         insurance: v.insurance || '',
         damages: Array.isArray(v.damages) ? v.damages : [],
         conditionPhotos: condPhotos,
@@ -1708,6 +1754,7 @@
     document.getElementById('cnt-WAIT').textContent = list.filter(v => v.status === '입고·견적 대기').length;
     document.getElementById('cnt-METAL').textContent = list.filter(v => v.status === '판금 진행').length;
     document.getElementById('cnt-PAINT').textContent = list.filter(v => v.status === '도장 진행').length;
+    document.getElementById('cnt-ASSEMBLY').textContent = list.filter(v => v.status === '조립 대기').length;
     document.getElementById('cnt-DONE').textContent = list.filter(v => v.status === '출고 대기·완료').length;
   }
 
@@ -1743,6 +1790,7 @@
   function statusPillClass(status) {
     if (status === '입고·견적 대기') return 'st-wait';
     if (status === '판금 진행' || status === '도장 진행') return 'st-work';
+    if (status === '조립 대기') return 'st-assemble';
     return 'st-done';
   }
 
@@ -1847,10 +1895,7 @@
           <div class="v-actions">
             ${state.config.role === 'ADMIN' ? `
               <select class="quick-status-select" aria-label="공정 상태 변경" data-vid="${escapeHtml(v.id)}">
-                <option value="입고·견적 대기" ${v.status === '입고·견적 대기' ? 'selected' : ''}>입고·견적 대기</option>
-                <option value="판금 진행" ${v.status === '판금 진행' ? 'selected' : ''}>판금 진행</option>
-                <option value="도장 진행" ${v.status === '도장 진행' ? 'selected' : ''}>도장 진행</option>
-                <option value="출고 대기·완료" ${v.status === '출고 대기·완료' ? 'selected' : ''}>출고 대기·완료</option>
+                ${STATUS_LIST.map(s => `<option value="${escapeHtml(s)}" ${v.status === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
               </select>
               <button type="button" class="small btn-edit-vehicle" data-vid="${escapeHtml(v.id)}">상세·수정</button>
               <button type="button" class="small btn-copy-sms" data-vid="${escapeHtml(v.id)}">안내문자 복사</button>
@@ -2675,6 +2720,7 @@
   if ((state.config.syncEndpoint || '').trim()) {
     fetchRemoteVehicles({ silent: true, customUrl: state.config.syncEndpoint });
   }
+  startAutoRefresh();
 })();
 </script>
 </body>
