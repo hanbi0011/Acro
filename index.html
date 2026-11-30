@@ -206,6 +206,11 @@
     color: #fff;
     border-color: var(--accent);
   }
+  button.teal {
+    background: #0f766e;
+    color: #fff;
+    border-color: #0f766e;
+  }
   button.soft-gray {
     background: #f3f4f6;
     color: #1f2937;
@@ -241,7 +246,7 @@
     resize: vertical;
   }
 
-  /* Stats Grid (6칸: 전체 + 5개 공정) */
+  /* Stats Grid */
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -489,7 +494,7 @@
   }
   @media (min-width: 640px) {
     .v-actions {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
   }
 
@@ -837,6 +842,17 @@
 
       <div class="filter-row two form-group">
         <div>
+          <label class="form-label">킬로수 (주행거리, km)</label>
+          <input type="text" id="fMileage" inputmode="numeric" placeholder="예: 52964 또는 52.964">
+        </div>
+        <div>
+          <label class="form-label">R/O 번호 (비워두면 자동 채번)</label>
+          <input type="text" id="fRoNo" placeholder="예: 921">
+        </div>
+      </div>
+
+      <div class="filter-row two form-group">
+        <div>
           <label class="form-label">고객명</label>
           <input type="text" id="fCustomer" placeholder="예: 홍길동">
         </div>
@@ -904,7 +920,7 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label">정비/파손 메모</label>
+        <label class="form-label">정비/파손 메모 (줄바꿈 시 작업지시서 항목으로 자동 반영)</label>
         <textarea id="fMemo" placeholder="파손 위치, 교환/판금 내용, 특이사항을 입력하세요"></textarea>
       </div>
 
@@ -942,7 +958,8 @@
         <div id="afterPhotoPreview" class="photo-grid"></div>
       </div>
 
-      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:14px;">
+        <button type="button" id="btnModalWorkOrder" class="teal" style="display:none;">📄 작업지시서 보기/인쇄</button>
         <button type="button" data-close-modal="vehicleModal">취소</button>
         <button type="submit" id="btnSaveVehicleSubmit" class="primary">저장하기</button>
       </div>
@@ -1057,15 +1074,33 @@
   const STORAGE_KEY = 'ACRO_MOTORS_VEHICLES_DRIVE_V2';
   const LEGACY_STORAGE_KEYS = ['ACRO_MOTORS_VEHICLES_DRIVE_V1', 'ACRO_MOTORS_VEHICLES_FINAL_V1'];
   const CONFIG_KEY = 'ACRO_MOTORS_CONFIG_FINAL_V1';
+  const RO_COUNTER_KEY = 'ACRO_MOTORS_LAST_RO_NO';
   const CHANNEL_NAME = 'ACRO_MOTORS_SYNC_FINAL_V1';
   const MAX_PHOTOS_PER_TYPE = 30;
   const DEFAULT_ADMIN_PIN = 'ACRO-0000';
   const DEFAULT_SYNC_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyIckCGYOdiNi2-gIb60HfFcqJ8JuNudQpjPxbJIxkfXGSxo04m0dzVvtnzUZHS1oRL/exec';
-  const AUTO_REFRESH_MS = 30000; // 시트 → 앱 자동 갱신 주기 (30초)
+  const AUTO_REFRESH_MS = 30000;
+
+  const SHOP_INFO = {
+    name: '아크로 공업사',
+    ceo: '이병찬',
+    bizNo: '739-05-00183',
+    tel: '(042)533-6841',
+    fax: '(042)535-6841',
+    address: '대전광역시 유성구 한밭대로 17(구암동, 515-8)'
+  };
+
+  const WORK_ORDER_TERMS = [
+    '① 당사는 상기 수리작업에 관해서 귀사가 필요로 하는 제자재를 사용하여 작업하는 것을 허용하겠으며 또한 상기 차량의 점검, 시험, 이동시의 조작을 행함을 승인함.',
+    '② 수리대금을 보증하기 위한 상기 차량의 유치권을 승인함.',
+    '③ 화재, 도난, 그외 막을 수 없는 원인에 의하여 만약의 경우 발생하는 내용물의 손해에 관하여는 그 책임을 묻지 않겠음.',
+    '④ 해체후 추가로 사용되는 부품 및 공임은 별도로 계산됨.'
+  ];
 
   const memoryStore = {
     [STORAGE_KEY]: null,
-    [CONFIG_KEY]: null
+    [CONFIG_KEY]: null,
+    [RO_COUNTER_KEY]: null
   };
 
   function safeGetItem(key) {
@@ -1102,8 +1137,6 @@
   ];
 
   const EXCLUDED_PARTNERS = ['롯데렌터카 대전지점', '수입차 인증중고 딜러'];
-
-  /* 공정 상태 목록 (시트 L열 '공정상태' 값과 동일해야 합니다) */
   const STATUS_LIST = ['입고·견적 대기', '판금 진행', '도장 진행', '조립 대기', '출고 대기·완료'];
 
   const DAMAGE_PARTS = [
@@ -1141,10 +1174,12 @@
   const INITIAL_VEHICLES = [
     {
       id: 'v-1795508850513',
+      roNo: '920',
       partner: '청주 BYD',
       type: '보험수리',
       plate: '42라7945',
       model: '돌핀',
+      mileage: '',
       customer: '',
       phone: '',
       insurance: 'DB 자차',
@@ -1166,10 +1201,12 @@
     },
     {
       id: 'v-9001',
+      roNo: '919',
       partner: '청주 BYD',
       type: '판금·도장',
       plate: '219하 4410',
       model: 'BYD 아토 3',
+      mileage: '',
       customer: '박준호',
       phone: '010-5512-9081',
       insurance: '삼성화재',
@@ -1191,10 +1228,12 @@
     },
     {
       id: 'v-9002',
+      roNo: '918',
       partner: '대전 BYD',
       type: '보험수리',
       plate: '148가 5921',
       model: 'BYD 씰',
+      mileage: '',
       customer: '김민수',
       phone: '010-4821-1190',
       insurance: 'DB손해보험',
@@ -1216,10 +1255,12 @@
     },
     {
       id: 'v-9003',
+      roNo: '917',
       partner: '대전 지프',
       type: '일반정비',
       plate: '312나 7740',
       model: '지프 랭글러 루비콘',
+      mileage: '52.964',
       customer: '박지훈',
       phone: '010-9012-3345',
       insurance: '',
@@ -1241,10 +1282,12 @@
     },
     {
       id: 'v-9004',
+      roNo: '916',
       partner: '케이카',
       type: '출고점검',
       plate: '089다 3019',
       model: '제네시스 G80',
+      mileage: '',
       customer: '이서연',
       phone: '010-7731-8820',
       insurance: '현대해상',
@@ -1285,6 +1328,35 @@
     pendingWrites: 0
   };
 
+  function formatMileageValue(val) {
+    const cleaned = String(val ?? '').trim();
+    if (!cleaned) return '';
+    if (/^\d+$/.test(cleaned)) {
+      return Number(cleaned).toLocaleString('ko-KR');
+    }
+    return cleaned;
+  }
+
+  function formatMileageWithUnit(val) {
+    const formatted = formatMileageValue(val);
+    return formatted ? `${formatted} km` : '-';
+  }
+
+  function getNextRoNumber(manualRo) {
+    const trimmed = String(manualRo || '').trim();
+    const lastSaved = parseInt(safeGetItem(RO_COUNTER_KEY) || '920', 10) || 920;
+    if (trimmed) {
+      const numericVal = parseInt(trimmed.replace(/\D+/g, ''), 10);
+      if (!Number.isNaN(numericVal) && numericVal > lastSaved) {
+        safeSetItem(RO_COUNTER_KEY, String(numericVal));
+      }
+      return trimmed;
+    }
+    const nextNum = lastSaved + 1;
+    safeSetItem(RO_COUNTER_KEY, String(nextNum));
+    return String(nextNum);
+  }
+
   function nowFormatted() {
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
@@ -1311,7 +1383,15 @@
     return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
   }
 
-  /* 드라이브 URL에서 fileId 추출 헬퍼 */
+  function formatKoreanDate(val) {
+    if (!val) return '';
+    const m = String(val).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+      return `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일`;
+    }
+    return String(val);
+  }
+
   function extractDriveFileId(url) {
     if (!url) return '';
     const s = String(url);
@@ -1482,7 +1562,6 @@
           if (!silent) showToast('불러올 차량 목록 형식이 올바르지 않습니다.');
           return;
         }
-        /* 자동 갱신 도중 로컬 저장이 시작됐다면 덮어쓰지 않음 */
         if (silent && state.pendingWrites > 0) return;
         state.vehicles = normalizeVehicles(list);
         saveStorage(false);
@@ -1497,7 +1576,6 @@
       });
   }
 
-  /* 시트 → 앱 자동 갱신: 모달이 열려 있거나 업로드/저장 중이면 건너뜀 */
   function isAnyModalOpen() {
     return Array.from(document.querySelectorAll('.modal-backdrop')).some(m => m.classList.contains('open'));
   }
@@ -1575,7 +1653,6 @@
     return t;
   }
 
-  /* 공정 상태 정규화: 예전 값 변환 + '조립대기' 등 띄어쓰기 변형 허용 */
   function sanitizeStatus(status) {
     const s = String(status || '').trim();
     if (!s) return '입고·견적 대기';
@@ -1585,7 +1662,8 @@
   }
 
   function normalizeVehicles(list) {
-    return (list || []).map(v => {
+    let maxRo = parseInt(safeGetItem(RO_COUNTER_KEY) || '920', 10) || 920;
+    const mapped = (list || []).map((v, idx) => {
       const dl = v.driveLinks || {};
       const condLinks = Array.isArray(dl.condition) ? dl.condition : [];
       const beforeLinks = Array.isArray(dl.before) ? dl.before : [];
@@ -1595,11 +1673,19 @@
       const beforePhotos = hydratePhotosFromDriveLinks(v.beforePhotos, beforeLinks, 'before');
       const afterPhotos = hydratePhotosFromDriveLinks(v.afterPhotos, afterLinks, 'after');
 
+      const roStr = String(v.roNo || '').trim() || String(920 - idx);
+      const roNum = parseInt(roStr.replace(/\D+/g, ''), 10);
+      if (!Number.isNaN(roNum) && roNum > maxRo) maxRo = roNum;
+
+      const mileageRaw = String(v.mileage ?? v.mileageKm ?? '').trim();
+
       return {
         ...v,
+        roNo: roStr,
         partner: sanitizePartnerName(v.partner),
         tech: sanitizeTechName(v.tech),
         status: sanitizeStatus(v.status),
+        mileage: mileageRaw,
         insurance: v.insurance || '',
         damages: Array.isArray(v.damages) ? v.damages : [],
         conditionPhotos: condPhotos,
@@ -1614,9 +1700,14 @@
         updatedAt: v.updatedAt || v.createdAt || nowFormatted()
       };
     });
+    safeSetItem(RO_COUNTER_KEY, String(maxRo));
+    return mapped;
   }
 
   function loadStorage() {
+    if (!safeGetItem(RO_COUNTER_KEY)) {
+      safeSetItem(RO_COUNTER_KEY, '920');
+    }
     try {
       const rawConfig = JSON.parse(safeGetItem(CONFIG_KEY) || '{}');
       const hasCustomEndpoint = Object.prototype.hasOwnProperty.call(rawConfig, 'syncEndpoint') && String(rawConfig.syncEndpoint || '').trim().length > 0;
@@ -1778,7 +1869,7 @@
       if (rentalVal === 'NO_RENTAL' && v.rental) return false;
       if (q) {
         const hay = [
-          v.plate, v.model, v.customer, v.phone, v.insurance, v.claimNo, v.tech, v.partner, v.memo,
+          v.roNo, v.plate, v.model, v.mileage, v.customer, v.phone, v.insurance, v.claimNo, v.tech, v.partner, v.memo,
           ...(v.damages || [])
         ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
@@ -1873,6 +1964,7 @@
               <div class="v-badges">
                 <span class="pill partner">${escapeHtml(v.partner)}</span>
                 <span class="pill type">${escapeHtml(v.type)}</span>
+                ${v.roNo ? `<span class="pill type">R/O #${escapeHtml(v.roNo)}</span>` : ''}
                 ${v.rental ? `<span class="pill rental">대차: ${escapeHtml(v.rentalInfo || '신청')}</span>` : ''}
               </div>
               <div class="v-plate">${escapeHtml(v.plate)}</div>
@@ -1884,8 +1976,10 @@
           <div class="v-meta">
             <div><strong>고객:</strong> ${escapeHtml(v.customer || '-')} (${escapeHtml(v.phone || '-')})</div>
             <div><strong>담당:</strong> ${escapeHtml(v.tech || '-')}</div>
+            <div><strong>킬로수:</strong> ${escapeHtml(formatMileageWithUnit(v.mileage))}</div>
             <div><strong>보험사:</strong> ${escapeHtml(v.insurance || '미입력')} ${v.claimNo ? `(${escapeHtml(v.claimNo)})` : ''}</div>
-            <div><strong>출고예정:</strong> ${escapeHtml(formatDateTimeKST(v.dueDate))} · <strong>예상금액:</strong> ${escapeHtml(v.estimate ? v.estimate + '원' : '-')}</div>
+            <div><strong>출고예정:</strong> ${escapeHtml(formatDateTimeKST(v.dueDate))}</div>
+            <div><strong>예상금액:</strong> ${escapeHtml(v.estimate ? v.estimate + '원' : '-')}</div>
           </div>
 
           ${dmgHtml}
@@ -1897,10 +1991,12 @@
               <select class="quick-status-select" aria-label="공정 상태 변경" data-vid="${escapeHtml(v.id)}">
                 ${STATUS_LIST.map(s => `<option value="${escapeHtml(s)}" ${v.status === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
               </select>
+              <button type="button" class="small btn-work-order" data-vid="${escapeHtml(v.id)}">작업지시서</button>
               <button type="button" class="small btn-edit-vehicle" data-vid="${escapeHtml(v.id)}">상세·수정</button>
               <button type="button" class="small btn-copy-sms" data-vid="${escapeHtml(v.id)}">안내문자 복사</button>
               <button type="button" class="small danger-soft btn-del-vehicle" data-vid="${escapeHtml(v.id)}">삭제</button>
             ` : `
+              <button type="button" class="small btn-work-order" data-vid="${escapeHtml(v.id)}">작업지시서</button>
               <button type="button" class="small btn-edit-vehicle" data-vid="${escapeHtml(v.id)}">상세 보기</button>
               <button type="button" class="small btn-copy-sms" data-vid="${escapeHtml(v.id)}">안내문자 복사</button>
             `}
@@ -1967,7 +2063,14 @@
     document.getElementById('vehicleModalTitle').textContent = '신규 차량 입고';
     document.getElementById('vehicleForm').reset();
     document.getElementById('editVehicleId').value = '';
+    document.getElementById('fMileage').value = '';
+    document.getElementById('fRoNo').value = '';
     document.getElementById('fRentalInfo').style.display = 'none';
+    const woBtn = document.getElementById('btnModalWorkOrder');
+    if (woBtn) {
+      woBtn.style.display = 'none';
+      woBtn.dataset.vid = '';
+    }
     state.tempConditionPhotos = [];
     state.tempBeforePhotos = [];
     state.tempAfterPhotos = [];
@@ -2017,6 +2120,8 @@
     document.getElementById('fType').value = v.type;
     document.getElementById('fPlate').value = v.plate;
     document.getElementById('fModel').value = v.model;
+    document.getElementById('fMileage').value = v.mileage || '';
+    document.getElementById('fRoNo').value = v.roNo || '';
     document.getElementById('fCustomer').value = v.customer || '';
     document.getElementById('fPhone').value = v.phone || '';
     document.getElementById('fInsurance').value = v.insurance || '';
@@ -2025,6 +2130,13 @@
     document.getElementById('fRentalInfo').style.display = v.rental ? 'block' : 'none';
     document.getElementById('fRentalInfo').value = v.rentalInfo || '';
     document.getElementById('fStatus').value = v.status;
+
+    const woBtn = document.getElementById('btnModalWorkOrder');
+    if (woBtn) {
+      woBtn.style.display = 'inline-flex';
+      woBtn.dataset.vid = v.id;
+    }
+
     const techSel = document.getElementById('fTech');
     const cleanTech = sanitizeTechName(v.tech);
     if (!Array.from(techSel.options).some(o => o.value === cleanTech)) {
@@ -2096,7 +2208,6 @@
     });
   }
 
-  /* 백엔드 uploadPhotoToDrive_ 규격(base64Data, fileName)에 맞춰 전송 */
   async function uploadSinglePhotoToDrive(prepared, kind, plate, index) {
     const endpoint = (state.config.syncEndpoint || '').trim();
     if (!endpoint) {
@@ -2219,6 +2330,159 @@
     renderPhotoPreviews();
   }
 
+  /* 차량 데이터 기반 R/O 작업지시서 창 생성 */
+  function openWorkOrderById(vehicleId) {
+    const v = state.vehicles.find(item => item.id === vehicleId);
+    if (!v) {
+      showToast('작업지시서를 열 차량 정보를 찾지 못했습니다.');
+      return;
+    }
+
+    const memoLines = String(v.memo || '')
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    const damageLines = (v.damages || []).map(d => `${d} 정비/확인`);
+    const combinedTasks = Array.from(new Set([...memoLines, ...damageLines]));
+
+    const rowsHtml = Array.from({ length: 15 }, (_, idx) => {
+      const task = combinedTasks[idx] || '';
+      const dept = task ? (v.tech || '') : '';
+      return `
+        <tr>
+          <td style="text-align:center;">${idx + 1}</td>
+          <td>${escapeHtml(task)}</td>
+          <td>${escapeHtml(dept)}</td>
+          <td style="text-align:right;"></td>
+        </tr>`;
+    }).join('');
+
+    const estNum = Number(String(v.estimate || '').replace(/[^0-9.-]+/g, '')) || 0;
+    const issueKorDate = formatKoreanDate(v.createdAt || nowFormatted());
+    const dueText = v.dueDate ? formatDateTimeKST(v.dueDate) : '-';
+    const insText = [v.insurance, v.claimNo].filter(Boolean).join(' / ') || '-';
+    const rentalText = v.rental ? `신청 (${v.rentalInfo || '배차확인'})` : '미신청';
+
+    const html = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>작업지시서 - R/O No. ${escapeHtml(v.roNo || '')}</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; font-size: 11px; color: #111; margin: 0; }
+  .top-bar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+  .title { font-size: 21px; font-weight: 700; text-align: center; letter-spacing: 8px; margin: 4px 0 8px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  th, td { border: 1px solid #222; padding: 4px 6px; height: 20px; }
+  th { background: #f3f4f6; font-weight: 700; }
+  .sign-table { width: 260px; margin: 0; }
+  .sign-table th, .sign-table td { text-align: center; height: 22px; }
+  .terms { font-size: 10px; line-height: 1.45; margin-top: 6px; }
+  .shop-footer { text-align: right; font-size: 14px; font-weight: 700; margin-top: 10px; }
+  @media print { .no-print { display: none; } }
+</style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:8px;">
+    <button type="button" onclick="window.print()" style="padding:6px 14px; font-weight:700; cursor:pointer;">인쇄 / PDF 저장</button>
+  </div>
+
+  <div class="top-bar">
+    <div style="font-size:13px; font-weight:700;">R/O No. ${escapeHtml(v.roNo || '')}</div>
+    <table class="sign-table">
+      <tr><th>과장</th><th>부장</th><th>공장장</th><th>전무</th><th>대표</th></tr>
+      <tr><td></td><td></td><td></td><td></td><td></td></tr>
+    </table>
+  </div>
+
+  <div class="title">작 업 지 시 서</div>
+  <div style="margin-bottom:6px;"><strong>일자:</strong> ${escapeHtml(issueKorDate)}</div>
+
+  <table>
+    <tr>
+      <th rowspan="3" style="width:28px;">공급<br>하는<br>자</th>
+      <th style="width:105px;">상호</th>
+      <td>${escapeHtml(SHOP_INFO.name)}</td>
+      <th style="width:75px;">대표</th>
+      <td>${escapeHtml(SHOP_INFO.ceo)}</td>
+    </tr>
+    <tr>
+      <th>사업자등록번호</th>
+      <td>${escapeHtml(SHOP_INFO.bizNo)}</td>
+      <th>전화/팩스</th>
+      <td>${escapeHtml(SHOP_INFO.tel)} / ${escapeHtml(SHOP_INFO.fax)}</td>
+    </tr>
+    <tr>
+      <th>주소</th>
+      <td colspan="3">${escapeHtml(SHOP_INFO.address)}</td>
+    </tr>
+  </table>
+
+  <table>
+    <tr>
+      <th style="width:85px;">차량번호</th>
+      <td><strong>${escapeHtml(v.plate || '')}</strong></td>
+      <th style="width:75px;">차명</th>
+      <td>${escapeHtml(v.model || '')}</td>
+      <th style="width:80px;">킬로수</th>
+      <td>${escapeHtml(formatMileageWithUnit(v.mileage))}</td>
+    </tr>
+    <tr>
+      <th>거래처/구분</th>
+      <td>${escapeHtml(v.partner || '')} (${escapeHtml(v.type || '')})</td>
+      <th>보험/접수</th>
+      <td>${escapeHtml(insText)}</td>
+      <th>출고예정</th>
+      <td>${escapeHtml(dueText)}</td>
+    </tr>
+    <tr>
+      <th>고객/연락처</th>
+      <td>${escapeHtml(v.customer || '-')} (${escapeHtml(v.phone || '-')})</td>
+      <th>대차여부</th>
+      <td>${escapeHtml(rentalText)}</td>
+      <th>현재공정</th>
+      <td>${escapeHtml(v.status || '')}</td>
+    </tr>
+  </table>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:42px;">순위</th>
+        <th>작업항목</th>
+        <th style="width:140px;">작업부서(작업자)</th>
+        <th style="width:90px;">임공</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+
+  <table>
+    <tr>
+      <th>외주</th><td></td>
+      <th>부품</th><td></td>
+      <th>예상수리비</th><td style="text-align:right;">${estNum > 0 ? estNum.toLocaleString('ko-KR') + '원' : '-'}</td>
+    </tr>
+  </table>
+
+  <div class="terms">
+    ${WORK_ORDER_TERMS.map(line => `<div>${escapeHtml(line)}</div>`).join('')}
+  </div>
+  <div class="shop-footer">${escapeHtml(SHOP_INFO.name)}</div>
+</body>
+</html>`;
+
+    const popup = window.open('', '_blank', 'width=840,height=980');
+    if (popup) {
+      popup.document.open();
+      popup.document.write(html);
+      popup.document.close();
+    } else {
+      showToast('브라우저 팝업 차단을 해제한 뒤 다시 눌러주세요.');
+    }
+  }
+
   function saveVehicle(event) {
     event.preventDefault();
     if (state.config.role === 'PARTNER') {
@@ -2243,12 +2507,18 @@
     );
 
     const nowStr = nowFormatted();
+    const roNoVal = existing && existing.roNo && !document.getElementById('fRoNo').value.trim()
+      ? existing.roNo
+      : getNextRoNumber(document.getElementById('fRoNo').value);
+
     const payload = {
       id: id || ('v-' + Date.now()),
+      roNo: roNoVal,
       partner: sanitizePartnerName(document.getElementById('fPartner').value),
       type: document.getElementById('fType').value,
       plate: document.getElementById('fPlate').value.trim(),
       model: document.getElementById('fModel').value.trim(),
+      mileage: document.getElementById('fMileage').value.trim(),
       customer: document.getElementById('fCustomer').value.trim(),
       phone: document.getElementById('fPhone').value.trim(),
       insurance: document.getElementById('fInsurance').value.trim(),
@@ -2271,10 +2541,10 @@
 
     if (id) {
       state.vehicles = state.vehicles.map(v => v.id === id ? payload : v);
-      showToast('차량 정보가 수정되었습니다.');
+      showToast(`차량 정보가 수정되었습니다. (R/O #${payload.roNo})`);
     } else {
       state.vehicles.unshift(payload);
-      showToast('신규 차량이 입고 등록되었습니다.');
+      showToast(`신규 차량이 입고 등록되었습니다. (R/O #${payload.roNo})`);
     }
 
     saveStorage(true);
@@ -2330,7 +2600,8 @@
     if (!v) return;
     const dmgText = (v.damages && v.damages.length) ? `\n손상부위: ${v.damages.join(', ')}` : '';
     const insText = v.insurance ? `\n보험사: ${v.insurance}${v.claimNo ? ` (${v.claimNo})` : ''}` : '';
-    const msg = `[ACRO 아크로 공업사] ${v.customer || '고객'}님 차량(${v.plate} / ${v.model}) 현재 공정은 [${v.status}]입니다.${insText}${dmgText}${v.dueDate ? `\n출고예정일: ${formatDateTimeKST(v.dueDate)}` : ''}`;
+    const kmText = v.mileage ? `\n킬로수: ${formatMileageWithUnit(v.mileage)}` : '';
+    const msg = `[ACRO 아크로 공업사] ${v.customer || '고객'}님 차량(${v.plate} / ${v.model}) 현재 공정은 [${v.status}]입니다.${kmText}${insText}${dmgText}${v.dueDate ? `\n출고예정일: ${formatDateTimeKST(v.dueDate)}` : ''}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(msg).then(() => showToast('고객 안내 문자가 복사되었습니다.')).catch(() => fallbackCopy(msg));
     } else {
@@ -2599,10 +2870,10 @@
 
   function escapeHtml(str) {
     return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/>/g, '>')
+      .replace(/"/g, '"');
   }
 
   function bindEvents() {
@@ -2612,6 +2883,15 @@
     document.getElementById('btnSyncCode').addEventListener('click', openSyncModal);
     document.getElementById('btnSaveHtml').addEventListener('click', downloadHtmlFile);
     document.getElementById('btnNewVehicle').addEventListener('click', openCreateModal);
+
+    document.getElementById('fMileage').addEventListener('input', function () {
+      this.value = this.value.replace(/[^0-9.,\s]/g, '');
+    });
+
+    document.getElementById('btnModalWorkOrder').addEventListener('click', function () {
+      const vid = this.dataset.vid || document.getElementById('editVehicleId').value;
+      if (vid) openWorkOrderById(vid);
+    });
 
     document.querySelectorAll('.stat-card').forEach(card => {
       card.addEventListener('click', () => {
@@ -2687,6 +2967,11 @@
       const thumb = e.target.closest('.thumb-box');
       if (thumb) {
         viewCardPhoto(thumb.getAttribute('data-view-vid'), thumb.getAttribute('data-view-kind'), Number(thumb.getAttribute('data-view-idx')));
+        return;
+      }
+      const woBtn = e.target.closest('.btn-work-order');
+      if (woBtn) {
+        openWorkOrderById(woBtn.getAttribute('data-vid'));
         return;
       }
       const editBtn = e.target.closest('.btn-edit-vehicle');
