@@ -2212,7 +2212,7 @@
     const combinedTasks = Array.from(new Set([...memoLines, ...damageLines]));
     const rowsHtml = Array.from({ length: 15 }, (_, idx) => {
       const task = combinedTasks[idx] || '';
-      const dept = task ? (v.tech || '') : '';
+      const dept = ''; // 작업부서는 자동 입력하지 않고 공란으로 둠
       return `<tr><td class="c">${idx + 1}</td><td>${escapeHtml(task)}</td><td>${escapeHtml(dept)}</td><td></td></tr>`;
     }).join('');
     const issueKorDate = formatKoreanDate(v.createdAt || nowFormatted());
