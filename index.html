@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -880,9 +881,15 @@
       </div>
       <div class="filter-row two form-group">
         <div>
+          <label class="form-label">입고 날짜 (작성한 날 자동 입력)</label>
+          <input type="date" id="fIntakeDate">
+        </div>
+        <div>
           <label class="form-label">출고 예정일</label>
           <input type="date" id="fDueDate">
         </div>
+      </div>
+      <div class="filter-row two form-group">
         <div>
           <label class="form-label">예상 수리비 (원)</label>
           <input type="text" id="fEstimate" placeholder="예: 850,000">
@@ -1327,6 +1334,20 @@
     }).formatToParts(d);
     const get = (type) => parts.find(p => p.type === type)?.value || '';
     return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+  }
+  // 등록일시(createdAt)에서 입고 날짜(YYYY-MM-DD, 한국시간 기준)만 추출
+  function toIntakeDateStr(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    const m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?!.*(?:Z|[+-]\d{2}:?\d{2})$)/);
+    if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return '';
+    const parts = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(d);
+    const g = (type) => parts.find(p => p.type === type)?.value || '';
+    return `${g('year')}-${g('month')}-${g('day')}`;
   }
   function formatKoreanDate(val) {
     if (!val) return '';
@@ -1896,6 +1917,7 @@
             <div><strong>담당:</strong> ${escapeHtml(v.tech || '-')}</div>
             <div><strong>킬로수:</strong> ${escapeHtml(formatMileageWithUnit(v.mileage))}</div>
             <div><strong>보험사:</strong> ${escapeHtml(v.insurance || '미입력')} ${v.claimNo ? `(${escapeHtml(v.claimNo)})` : ''}</div>
+            <div><strong>입고일:</strong> ${escapeHtml(toIntakeDateStr(v.createdAt) || '-')}</div>
             <div><strong>출고예정:</strong> ${escapeHtml(formatDateTimeKST(v.dueDate))}</div>
             <div><strong>예상금액:</strong> ${escapeHtml(v.estimate ? v.estimate + '원' : '-')}</div>
           </div>
@@ -1976,6 +1998,7 @@
     document.getElementById('editVehicleId').value = '';
     document.getElementById('fMileage').value = '';
     document.getElementById('fRoNo').value = '';
+    document.getElementById('fIntakeDate').value = toIntakeDateStr(nowFormatted());
     document.getElementById('fRentalInfo').style.display = 'none';
     const woBtn = document.getElementById('btnModalWorkOrder');
     if (woBtn) {
@@ -2053,6 +2076,7 @@
       techSel.appendChild(opt);
     }
     techSel.value = cleanTech;
+    document.getElementById('fIntakeDate').value = toIntakeDateStr(v.createdAt);
     document.getElementById('fDueDate').value = v.dueDate || '';
     document.getElementById('fEstimate').value = v.estimate || '';
     document.getElementById('fMemo').value = v.memo || '';
@@ -2405,6 +2429,17 @@
       existing ? existing.driveLinks : {}
     );
     const nowStr = nowFormatted();
+    // 입고 날짜: 입력한 날짜를 등록일시(createdAt)에 반영 (미입력 시 작성한 날)
+    const intakeVal = document.getElementById('fIntakeDate').value;
+    let createdAtVal;
+    if (existing) {
+      const oldDate = toIntakeDateStr(existing.createdAt);
+      createdAtVal = (!intakeVal || intakeVal === oldDate)
+        ? (existing.createdAt || nowStr)
+        : `${intakeVal} ${nowStr.slice(11)}`;
+    } else {
+      createdAtVal = intakeVal ? `${intakeVal} ${nowStr.slice(11)}` : nowStr;
+    }
     const roNoVal = existing && existing.roNo && !document.getElementById('fRoNo').value.trim()
       ? existing.roNo
       : getNextRoNumber(document.getElementById('fRoNo').value);
@@ -2432,7 +2467,7 @@
       beforePhotos: beforePhotos,
       afterPhotos: afterPhotos,
       driveLinks: driveLinks,
-      createdAt: existing ? (existing.createdAt || nowStr) : nowStr,
+      createdAt: createdAtVal,
       updatedAt: nowStr
     };
     if (id) {
