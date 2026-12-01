@@ -2229,7 +2229,7 @@
 <meta charset="UTF-8">
 <title>작업지시서 - R/O No. ${escapeHtml(v.roNo || '')}</title>
 <style>
-  @page { size: A4 portrait; margin: 10mm; }
+  @page { size: A4 portrait; margin: 8mm; }
   * { box-sizing: border-box; }
   body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; font-size: 12px; line-height: 1.4; color: #111; margin: 0; padding: 12px; }
   .sheet { max-width: 794px; margin: 0 auto; }
@@ -2271,7 +2271,7 @@
   .acro { background: #8a8f96; color: #fff; font-weight: 900; font-size: 17px; letter-spacing: .08em; padding: 1px 8px; font-family: Arial, sans-serif; }
   .co { font-weight: 800; font-size: 22px; }
   .no-print { margin-bottom: 8px; }
-  @media print { body { padding: 0; } .no-print { display: none; } }
+  @media print { html, body { height: auto; } body { padding: 0; } .no-print { display: none; } .sheet { zoom: .88; } table, .bottom { page-break-inside: avoid; break-inside: avoid; } }
   @media (max-width: 640px) { .top { flex-direction: column; } .bottom { grid-template-columns: 1fr; } }
 </style>
 </head>
