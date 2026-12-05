@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -828,8 +827,8 @@
           <input type="text" id="fMileage" inputmode="numeric" placeholder="예: 52964 또는 52.964">
         </div>
         <div>
-          <label class="form-label">R/O 번호 (비워두면 자동 채번)</label>
-          <input type="text" id="fRoNo" placeholder="예: 921">
+          <label class="form-label">R/O 번호 (직접 입력)</label>
+          <input type="text" id="fRoNo" placeholder="R/O 번호를 직접 입력하세요 (예: 921)">
         </div>
       </div>
       <div class="filter-row two form-group">
@@ -1300,18 +1299,8 @@
     return formatted ? `${formatted} km` : '-';
   }
   function getNextRoNumber(manualRo) {
-    const trimmed = String(manualRo || '').trim();
-    const lastSaved = parseInt(safeGetItem(RO_COUNTER_KEY) || '920', 10) || 920;
-    if (trimmed) {
-      const numericVal = parseInt(trimmed.replace(/\D+/g, ''), 10);
-      if (!Number.isNaN(numericVal) && numericVal > lastSaved) {
-        safeSetItem(RO_COUNTER_KEY, String(numericVal));
-      }
-      return trimmed;
-    }
-    const nextNum = lastSaved + 1;
-    safeSetItem(RO_COUNTER_KEY, String(nextNum));
-    return String(nextNum);
+    // R/O 번호는 자동 채번하지 않고 입력한 값을 그대로 사용 (수기 작성)
+    return String(manualRo || '').trim();
   }
   function nowFormatted() {
     const d = new Date();
@@ -1625,7 +1614,7 @@
       const condPhotos = hydratePhotosFromDriveLinks(v.conditionPhotos, condLinks, 'condition');
       const beforePhotos = hydratePhotosFromDriveLinks(v.beforePhotos, beforeLinks, 'before');
       const afterPhotos = hydratePhotosFromDriveLinks(v.afterPhotos, afterLinks, 'after');
-      const roStr = String(v.roNo || '').trim() || String(920 - idx);
+      const roStr = String(v.roNo || '').trim();
       const roNum = parseInt(roStr.replace(/\D+/g, ''), 10);
       if (!Number.isNaN(roNum) && roNum > maxRo) maxRo = roNum;
       const mileageRaw = String(v.mileage ?? v.mileageKm ?? '').trim();
@@ -2442,9 +2431,7 @@
     } else {
       createdAtVal = intakeVal ? `${intakeVal} ${nowStr.slice(11)}` : nowStr;
     }
-    const roNoVal = existing && existing.roNo && !document.getElementById('fRoNo').value.trim()
-      ? existing.roNo
-      : getNextRoNumber(document.getElementById('fRoNo').value);
+    const roNoVal = getNextRoNumber(document.getElementById('fRoNo').value);
     const payload = {
       id: id || ('v-' + Date.now()),
       roNo: roNoVal,
