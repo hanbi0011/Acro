@@ -1050,6 +1050,8 @@
   const STORAGE_KEY = 'ACRO_MOTORS_VEHICLES_DRIVE_V2';
   // 최초등록일은 구글 시트에 열이 없어 원격 새로고침 시 사라지므로, 차량 ID별로 브라우저에 따로 보관
   const FIRSTREG_KEY = 'ACRO_MOTORS_FIRSTREG_V1';
+  // 접수번호(예: 26-12-005862)가 구글 시트에서 날짜로 자동 변환되는 것을 막기 위해 원문을 따로 보관
+  const CLAIMNO_KEY = 'ACRO_MOTORS_CLAIMNO_V1';
   const LEGACY_STORAGE_KEYS = ['ACRO_MOTORS_VEHICLES_DRIVE_V1', 'ACRO_MOTORS_VEHICLES_FINAL_V1'];
   const CONFIG_KEY = 'ACRO_MOTORS_CONFIG_FINAL_V1';
   const RO_COUNTER_KEY = 'ACRO_MOTORS_LAST_RO_NO';
@@ -1623,7 +1625,29 @@
   function saveFirstRegMap(map) {
     safeSetItem(FIRSTREG_KEY, JSON.stringify(map));
   }
+  function loadClaimMap() {
+    try {
+      const o = JSON.parse(safeGetItem(CLAIMNO_KEY) || '{}');
+      return (o && typeof o === 'object') ? o : {};
+    } catch (e) { return {}; }
+  }
+  function saveClaimMap(map) {
+    safeSetItem(CLAIMNO_KEY, JSON.stringify(map));
+  }
+  // 시트가 접수번호를 날짜로 바꿔서 돌려준 값인지 판별 (2026-12-26 / 2026-12-26T00:00:00Z / Sat Dec 26 ... GMT)
+  function looksLikeConvertedDate(s) {
+    const t = String(s || '').trim();
+    if (!t) return false;
+    return /^\d{4}[-./]\d{1,2}[-./]\d{1,2}([ T].*)?$/.test(t) || /GMT|^\d{4}-\d{2}-\d{2}T/.test(t);
+  }
+  function resolveClaimNo(v, claimMap) {
+    const remote = String(v.claimNo == null ? '' : v.claimNo).trim();
+    const local = String((v.id && claimMap[v.id]) || '').trim();
+    if (local && local !== remote && (!remote || looksLikeConvertedDate(remote))) return local;
+    return remote;
+  }
   function normalizeVehicles(list) {
+    const claimMap = loadClaimMap();
     const firstRegMap = loadFirstRegMap();
     let maxRo = parseInt(safeGetItem(RO_COUNTER_KEY) || '920', 10) || 920;
     const mapped = (list || []).map((v, idx) => {
@@ -1645,6 +1669,7 @@
         tech: sanitizeTechName(v.tech),
         status: sanitizeStatus(v.status),
         mileage: mileageRaw,
+        claimNo: resolveClaimNo(v, claimMap),
         firstRegDate: String(v.firstRegDate || firstRegMap[v.id] || '').trim(),
         insurance: v.insurance || '',
         damages: Array.isArray(v.damages) ? v.damages : [],
@@ -1730,6 +1755,15 @@
         }
       });
       if (changed) saveFirstRegMap(frMap);
+      const cMap = loadClaimMap();
+      let cChanged = false;
+      state.vehicles.forEach(v => {
+        if (v && v.id && v.claimNo && !looksLikeConvertedDate(v.claimNo) && cMap[v.id] !== v.claimNo) {
+          cMap[v.id] = v.claimNo;
+          cChanged = true;
+        }
+      });
+      if (cChanged) saveClaimMap(cMap);
     } catch (e) {}
     safeSetItem(STORAGE_KEY, JSON.stringify(state.vehicles));
     safeSetItem(CONFIG_KEY, JSON.stringify(state.config));
@@ -2495,6 +2529,10 @@
       createdAt: createdAtVal,
       updatedAt: nowStr
     };
+    if (!payload.claimNo) {
+      const cMap = loadClaimMap();
+      if (cMap[payload.id]) { delete cMap[payload.id]; saveClaimMap(cMap); }
+    }
     if (!payload.firstRegDate) {
       const frMap = loadFirstRegMap();
       if (frMap[payload.id]) { delete frMap[payload.id]; saveFirstRegMap(frMap); }
