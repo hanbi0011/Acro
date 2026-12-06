@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -833,6 +834,12 @@
       </div>
       <div class="filter-row two form-group">
         <div>
+          <label class="form-label">최초등록일 (자동차등록증 기준)</label>
+          <input type="text" id="fFirstRegDate" placeholder="직접 입력 (예: 2021-05-14 / 2021.05 / 2021년 5월)" autocomplete="off">
+        </div>
+      </div>
+      <div class="filter-row two form-group">
+        <div>
           <label class="form-label">고객명</label>
           <input type="text" id="fCustomer" placeholder="예: 홍길동">
         </div>
@@ -1115,6 +1122,7 @@
     '뒤 팬더 (조수석)',
     '트렁크',
     '뒤범퍼',
+    '백패널',
     '휠 (운전석 앞)',
     '휠 (운전석 뒤)',
     '휠 (조수석 앞)',
@@ -1625,6 +1633,7 @@
         tech: sanitizeTechName(v.tech),
         status: sanitizeStatus(v.status),
         mileage: mileageRaw,
+        firstRegDate: String(v.firstRegDate || '').trim(),
         insurance: v.insurance || '',
         damages: Array.isArray(v.damages) ? v.damages : [],
         conditionPhotos: condPhotos,
@@ -1906,6 +1915,7 @@
             <div><strong>담당:</strong> ${escapeHtml(v.tech || '-')}</div>
             <div><strong>킬로수:</strong> ${escapeHtml(formatMileageWithUnit(v.mileage))}</div>
             <div><strong>보험사:</strong> ${escapeHtml(v.insurance || '미입력')} ${v.claimNo ? `(${escapeHtml(v.claimNo)})` : ''}</div>
+            <div><strong>최초등록일:</strong> ${escapeHtml(v.firstRegDate || '-')}</div>
             <div><strong>입고일:</strong> ${escapeHtml(toIntakeDateStr(v.createdAt) || '-')}</div>
             <div><strong>출고예정:</strong> ${escapeHtml(formatDateTimeKST(v.dueDate))}</div>
             <div><strong>예상금액:</strong> ${escapeHtml(v.estimate ? v.estimate + '원' : '-')}</div>
@@ -1986,6 +1996,7 @@
     document.getElementById('vehicleForm').reset();
     document.getElementById('editVehicleId').value = '';
     document.getElementById('fMileage').value = '';
+    document.getElementById('fFirstRegDate').value = '';
     document.getElementById('fRoNo').value = '';
     document.getElementById('fIntakeDate').value = toIntakeDateStr(nowFormatted());
     document.getElementById('fRentalInfo').style.display = 'none';
@@ -2042,6 +2053,7 @@
     document.getElementById('fPlate').value = v.plate;
     document.getElementById('fModel').value = v.model;
     document.getElementById('fMileage').value = v.mileage || '';
+    document.getElementById('fFirstRegDate').value = v.firstRegDate || '';
     document.getElementById('fRoNo').value = v.roNo || '';
     document.getElementById('fCustomer').value = v.customer || '';
     document.getElementById('fPhone').value = v.phone || '';
@@ -2340,7 +2352,7 @@
   <div class="gap"></div>
   <table aria-label="차량 정보">
     <tr><th>차 명</th><td class="hand">${escapeHtml(v.model || '')}</td><th>차량번호</th><td class="hand">${escapeHtml(v.plate || '')}</td></tr>
-    <tr><th>차량등록일</th><td></td><th>주행 거리</th><td class="hand">${escapeHtml(v.mileage ? formatMileageWithUnit(v.mileage) : '')}</td></tr>
+    <tr><th>차량등록일</th><td class="hand">${escapeHtml(v.firstRegDate || '')}</td><th>주행 거리</th><td class="hand">${escapeHtml(v.mileage ? formatMileageWithUnit(v.mileage) : '')}</td></tr>
     <tr><th>도장 칼라</th><td colspan="3"></td></tr>
   </table>
   <div class="gap"></div>
@@ -2440,6 +2452,7 @@
       plate: document.getElementById('fPlate').value.trim(),
       model: document.getElementById('fModel').value.trim(),
       mileage: document.getElementById('fMileage').value.trim(),
+      firstRegDate: document.getElementById('fFirstRegDate').value.trim(),
       customer: document.getElementById('fCustomer').value.trim(),
       phone: document.getElementById('fPhone').value.trim(),
       insurance: document.getElementById('fInsurance').value.trim(),
