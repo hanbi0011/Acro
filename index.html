@@ -1048,6 +1048,8 @@
 <script>
 (function() {
   const STORAGE_KEY = 'ACRO_MOTORS_VEHICLES_DRIVE_V2';
+  // 최초등록일은 구글 시트에 열이 없어 원격 새로고침 시 사라지므로, 차량 ID별로 브라우저에 따로 보관
+  const FIRSTREG_KEY = 'ACRO_MOTORS_FIRSTREG_V1';
   const LEGACY_STORAGE_KEYS = ['ACRO_MOTORS_VEHICLES_DRIVE_V1', 'ACRO_MOTORS_VEHICLES_FINAL_V1'];
   const CONFIG_KEY = 'ACRO_MOTORS_CONFIG_FINAL_V1';
   const RO_COUNTER_KEY = 'ACRO_MOTORS_LAST_RO_NO';
@@ -1612,7 +1614,17 @@
     if (s.replace(/\s+/g, '') === '조립대기') return '조립 대기';
     return s;
   }
+  function loadFirstRegMap() {
+    try {
+      const o = JSON.parse(safeGetItem(FIRSTREG_KEY) || '{}');
+      return (o && typeof o === 'object') ? o : {};
+    } catch (e) { return {}; }
+  }
+  function saveFirstRegMap(map) {
+    safeSetItem(FIRSTREG_KEY, JSON.stringify(map));
+  }
   function normalizeVehicles(list) {
+    const firstRegMap = loadFirstRegMap();
     let maxRo = parseInt(safeGetItem(RO_COUNTER_KEY) || '920', 10) || 920;
     const mapped = (list || []).map((v, idx) => {
       const dl = v.driveLinks || {};
@@ -1633,7 +1645,7 @@
         tech: sanitizeTechName(v.tech),
         status: sanitizeStatus(v.status),
         mileage: mileageRaw,
-        firstRegDate: String(v.firstRegDate || '').trim(),
+        firstRegDate: String(v.firstRegDate || firstRegMap[v.id] || '').trim(),
         insurance: v.insurance || '',
         damages: Array.isArray(v.damages) ? v.damages : [],
         conditionPhotos: condPhotos,
@@ -1708,6 +1720,17 @@
     saveStorage(false);
   }
   function saveStorage(broadcast = true) {
+    try {
+      const frMap = loadFirstRegMap();
+      let changed = false;
+      state.vehicles.forEach(v => {
+        if (v && v.id && v.firstRegDate && frMap[v.id] !== v.firstRegDate) {
+          frMap[v.id] = v.firstRegDate;
+          changed = true;
+        }
+      });
+      if (changed) saveFirstRegMap(frMap);
+    } catch (e) {}
     safeSetItem(STORAGE_KEY, JSON.stringify(state.vehicles));
     safeSetItem(CONFIG_KEY, JSON.stringify(state.config));
     if (broadcast && bc) {
@@ -2472,6 +2495,10 @@
       createdAt: createdAtVal,
       updatedAt: nowStr
     };
+    if (!payload.firstRegDate) {
+      const frMap = loadFirstRegMap();
+      if (frMap[payload.id]) { delete frMap[payload.id]; saveFirstRegMap(frMap); }
+    }
     if (id) {
       state.vehicles = state.vehicles.map(v => v.id === id ? payload : v);
       showToast(`차량 정보가 수정되었습니다. (R/O #${payload.roNo})`);
