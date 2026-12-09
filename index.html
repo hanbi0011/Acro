@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -1115,6 +1116,11 @@
   ];
   const EXCLUDED_PARTNERS = ['롯데렌터카 대전지점', '수입차 인증중고 딜러'];
   const STATUS_LIST = ['입고·견적 대기', '판금 진행', '도장 진행', '조립 대기', '출고 대기·완료'];
+  // 공정상태 → 담당자 자동 배정 (여기에 없는 공정은 기존 담당자 유지)
+  const STATUS_TECH_MAP = {
+    '판금 진행': '판금부 최성윤 팀장',
+    '도장 진행': '도장부 강신철'
+  };
   const DAMAGE_PARTS = [
     '앞범퍼',
     '후드',
@@ -2610,6 +2616,7 @@
         updatedItem = {
           ...v,
           status: newStatus,
+          tech: STATUS_TECH_MAP[newStatus] || v.tech,
           updatedAt: nowStr,
           driveLinks: buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks)
         };
@@ -2619,10 +2626,10 @@
     });
     saveStorage(true);
     renderAll();
-    showToast(`공정이 '${newStatus}'(으)로 변경되었습니다.`);
+    showToast(`공정이 '${newStatus}'(으)로 변경되었습니다.` + (STATUS_TECH_MAP[newStatus] ? ` 담당: ${STATUS_TECH_MAP[newStatus]}` : ''));
     if (updatedItem && (state.config.syncEndpoint || '').trim()) {
       // 변경된 값만 전송 (서버가 나머지 항목·출고예정일은 기존 값 유지)
-      postToBackend({ action: 'upsertVehicle', vehicle: { id: updatedItem.id, status: newStatus, updatedAt: nowStr } })
+      postToBackend({ action: 'upsertVehicle', vehicle: { id: updatedItem.id, status: newStatus, tech: updatedItem.tech, updatedAt: nowStr } })
         .catch(() => showToast('시트 저장 실패 - 다시 시도하세요'));
     }
   }
@@ -2929,6 +2936,10 @@
     document.getElementById('btnRestoreSample').addEventListener('click', restoreSampleData);
     document.getElementById('vehicleForm').addEventListener('submit', saveVehicle);
     document.getElementById('fRental').addEventListener('change', toggleRentalInput);
+    document.getElementById('fStatus').addEventListener('change', function () {
+      const t = STATUS_TECH_MAP[this.value];
+      if (t) document.getElementById('fTech').value = t;
+    });
     document.getElementById('conditionPhotoInput').addEventListener('change', (e) => handlePhotoUpload(e, 'condition'));
     document.getElementById('beforePhotoInput').addEventListener('change', (e) => handlePhotoUpload(e, 'before'));
     document.getElementById('afterPhotoInput').addEventListener('change', (e) => handlePhotoUpload(e, 'after'));
