@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -1129,7 +1128,8 @@
     '뒤도어 (조수석)',
     '뒤 팬더 (운전석)',
     '뒤 팬더 (조수석)',
-    '트렁크',
+    '트렁크 바닥',
+    '백도어',
     '뒤범퍼',
     '백패널',
     '휠 (운전석 앞)',
@@ -1693,7 +1693,7 @@
         claimNo: resolveClaimNo(v, claimMap),
         firstRegDate: String(v.firstRegDate || firstRegMap[v.id] || '').trim(),
         insurance: v.insurance || '',
-        damages: Array.isArray(v.damages) ? v.damages : [],
+        damages: Array.isArray(v.damages) ? v.damages.map(d => String(d).trim() === '트렁크' ? '트렁크 바닥' : d) : [],
         conditionPhotos: condPhotos,
         beforePhotos: beforePhotos,
         afterPhotos: afterPhotos,
