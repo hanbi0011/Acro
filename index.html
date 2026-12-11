@@ -2502,7 +2502,7 @@
   .money { table-layout: fixed; }
   .money th, .money td { padding: 2px; }
   .money .cash { text-align: center; letter-spacing: .3em; font-size: 14px; }
-  .money .lab { width: 70px; text-align: center; letter-spacing: .2em; font-size: 12px; }
+  .money .lab { width: 92px; text-align: center; letter-spacing: .12em; font-size: 12px; white-space: nowrap; }
   .money .d { font-size: 11px; font-weight: 600; }
   .money .dc { height: 24px; }
   .terms { margin: 8px 0 0; padding: 0; list-style: none; font-size: 10.5px; line-height: 1.5; }
@@ -2567,6 +2567,7 @@
     </div>
     <div class="right">
       <table class="money" aria-label="금액">
+        <colgroup><col style="width:92px"><col span="8"></colgroup>
         <tr><th class="cash" colspan="9">CASH</th></tr>
         <tr><th class="lab"></th>${digitHead}</tr>
         ${moneyRows}
