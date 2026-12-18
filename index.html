@@ -1050,6 +1050,28 @@
     <button type="button" id="btnSwitchPartner" class="accent" style="width:100%;">해당 거래처 차량만 보기</button>
   </div>
 </div>
+<!-- 공정 변경 문자 보내기 모달 -->
+<div id="smsSendModal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 class="modal-title" id="smsModalTitle">고객에게 문자 보내기</h3>
+      <button type="button" class="small" data-close-modal="smsSendModal">닫기 ✕</button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">받는 사람</label>
+      <div id="smsToInfo" style="font-weight:700;"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">문자 내용 (보내기 전에 고쳐도 됩니다)</label>
+      <textarea id="smsBody" rows="6" style="width:100%;"></textarea>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button type="button" id="btnSmsOpen" class="accent" style="flex:1; min-width:140px;">문자 앱 열기</button>
+      <button type="button" id="btnSmsCopy" class="small" style="flex:1; min-width:100px;">문구 복사</button>
+    </div>
+    <div id="smsHint" class="stat-sub" style="margin-top:8px; color:#6b7280;">문자 앱이 열리면 내용을 확인하고 전송을 눌러 주세요.</div>
+  </div>
+</div>
 <!-- 동기화 · 접속 코드 모달 -->
 <div id="syncModal" class="modal-backdrop">
   <div class="modal-box">
@@ -2140,6 +2162,7 @@
               </select>
               <button type="button" class="small btn-work-order" data-vid="${escapeHtml(v.id)}">작업지시서</button>
               <button type="button" class="small btn-edit-vehicle" data-vid="${escapeHtml(v.id)}">상세·수정</button>
+              <button type="button" class="small btn-send-sms" data-vid="${escapeHtml(v.id)}">문자 보내기</button>
               <button type="button" class="small btn-copy-sms" data-vid="${escapeHtml(v.id)}">안내문자 복사</button>
               <button type="button" class="small danger-soft btn-del-vehicle" data-vid="${escapeHtml(v.id)}">삭제</button>
             ` : `
@@ -2707,6 +2730,7 @@
     saveStorage(true);
     closeModal('vehicleModal');
     renderAll();
+    if (existing) maybePromptSms(payload.id, existing.status);
     if ((state.config.syncEndpoint || '').trim()) {
       postToBackend({ action: 'upsertVehicle', vehicle: payload })
         .then(res => { if (res && res.ok === false) showToast('시트 저장 오류: ' + (res.error || '알 수 없음')); })
@@ -2717,6 +2741,7 @@
     if (state.config.role === 'PARTNER') return;
     let updatedItem = null;
     const nowStr = nowFormatted();
+    const prevStatus = (state.vehicles.find(x => x.id === id) || {}).status;
     state.vehicles = state.vehicles.map(v => {
       if (v.id === id) {
         updatedItem = {
@@ -2733,6 +2758,7 @@
     saveStorage(true);
     renderAll();
     showToast(`공정이 '${newStatus}'(으)로 변경되었습니다.` + (STATUS_TECH_MAP[newStatus] ? ` 담당: ${STATUS_TECH_MAP[newStatus]}` : ''));
+    maybePromptSms(id, prevStatus);
     if (updatedItem && (state.config.syncEndpoint || '').trim()) {
       // 변경된 값만 전송 (서버가 나머지 항목·출고예정일은 기존 값 유지)
       postToBackend({ action: 'upsertVehicle', vehicle: { id: updatedItem.id, status: newStatus, tech: updatedItem.tech, updatedAt: nowStr } })
@@ -2749,6 +2775,77 @@
     if ((state.config.syncEndpoint || '').trim()) {
       postToBackend({ action: 'deleteVehicle', id: id }).catch(() => showToast('시트 삭제 실패 - 다시 시도하세요'));
     }
+  }
+  /* ===================== 공정 변경 문자 보내기 (휴대폰 문자 앱 연결) ===================== */
+  // 문자 팝업을 띄우지 않을 공정이 있으면 여기에 적으세요. 예: ['판금 진행']
+  const SMS_SKIP_STATUSES = [];
+  // 문자 문구 끝에 들어가는 문의 번호 (작업지시서의 공업사 대표번호와는 별개)
+  const SMS_CONTACT_TEL = '010-8622-6841';
+  let smsTargetId = '';
+  function smsDigits(phone) {
+    const d = String(formatPhone(phone) || '').replace(/\D/g, '');
+    return /^01\d{8,9}$/.test(d) ? d : '';
+  }
+  function smsShortDate(s) {
+    const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${Number(m[2])}/${Number(m[3])}` : '';
+  }
+  function buildStatusSms(v) {
+    const who = v.customer ? `${v.customer}님, ` : '';
+    const tel = SMS_CONTACT_TEL;
+    const head = `[${SHOP_INFO.name}] ${who}`;
+    if (v.status === '출고 대기·완료') {
+      return `${head}${v.plate} 차량 수리가 완료되었습니다. 출고 전 연락 부탁드립니다. 문의 ${tel}`;
+    }
+    if (v.status === '입고·견적 대기') {
+      return `${head}${v.plate} 차량이 입고되어 견적 확인 중입니다. 문의 ${tel}`;
+    }
+    const due = smsShortDate(v.dueDate);
+    return `${head}${v.plate} 차량이 [${v.status}] 단계로 진행 중입니다.${due ? ` 출고예정 ${due}.` : ''} 문의 ${tel}`;
+  }
+  function openSmsModal(id, reason) {
+    const v = state.vehicles.find(x => x.id === id);
+    if (!v) return;
+    smsTargetId = id;
+    const to = smsDigits(v.phone);
+    document.getElementById('smsModalTitle').textContent = reason === 'status'
+      ? `공정이 '${v.status}'(으)로 변경되었습니다. 고객에게 문자를 보낼까요?`
+      : '고객에게 문자 보내기';
+    document.getElementById('smsToInfo').textContent = `${v.customer || '고객'} · ${v.plate} · ` + (to ? formatPhone(v.phone) : '연락처 없음');
+    document.getElementById('smsBody').value = buildStatusSms(v);
+    const openBtn = document.getElementById('btnSmsOpen');
+    openBtn.disabled = !to;
+    openBtn.style.opacity = to ? '' : '0.45';
+    document.getElementById('smsHint').textContent = to
+      ? '문자 앱이 열리면 내용을 확인하고 전송을 눌러 주세요.'
+      : '연락처가 없거나 형식이 올바르지 않습니다. 상세·수정에서 연락처를 입력하거나, 문구 복사로 직접 보내세요.';
+    const m = document.getElementById('smsSendModal');
+    m.classList.add('open');
+    m.style.display = 'flex';
+  }
+  function launchSmsApp() {
+    const v = state.vehicles.find(x => x.id === smsTargetId);
+    if (!v) return;
+    const to = smsDigits(v.phone);
+    if (!to) { showToast('연락처가 없어 문자 앱을 열 수 없습니다.'); return; }
+    const body = encodeURIComponent(document.getElementById('smsBody').value || '');
+    const sep = /iPad|iPhone|iPod/.test(navigator.userAgent) ? '&' : '?';
+    window.location.href = `sms:${to}${sep}body=${body}`;
+  }
+  function copySmsBody() {
+    const text = document.getElementById('smsBody').value || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('문구가 복사되었습니다.')).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function maybePromptSms(id, oldStatus) {
+    const v = state.vehicles.find(x => x.id === id);
+    if (!v || !oldStatus || v.status === oldStatus) return;
+    if (SMS_SKIP_STATUSES.indexOf(v.status) !== -1) return;
+    if (state.config.role === 'PARTNER') return;
+    openSmsModal(id, 'status');
   }
   function copyCustomerSms(id) {
     const v = state.vehicles.find(item => item.id === id);
@@ -3283,6 +3380,8 @@
         switchToPartner(btn.getAttribute('data-pname'));
       }
     });
+    document.getElementById('btnSmsOpen').addEventListener('click', launchSmsApp);
+    document.getElementById('btnSmsCopy').addEventListener('click', copySmsBody);
     document.querySelectorAll('[data-close-modal]').forEach(btn => {
       btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
     });
@@ -3321,6 +3420,11 @@
       const editBtn = e.target.closest('.btn-edit-vehicle');
       if (editBtn) {
         openEditModal(editBtn.getAttribute('data-vid'));
+        return;
+      }
+      const sendBtn = e.target.closest('.btn-send-sms');
+      if (sendBtn) {
+        openSmsModal(sendBtn.getAttribute('data-vid'), 'manual');
         return;
       }
       const smsBtn = e.target.closest('.btn-copy-sms');
