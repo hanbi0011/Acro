@@ -1068,11 +1068,12 @@
     <div class="form-group" id="smsPhotoBox">
       <label class="form-label">사진 링크 넣기 (구글 드라이브)</label>
       <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:13px;">
+        <label style="display:flex; align-items:center; gap:5px; font-weight:700;"><input type="checkbox" id="smsPhotoAllBox"> <span id="smsPhotoAllLbl">전체 사진 폴더</span></label>
         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoCond" data-pk="condition"> <span id="smsPhotoCondLbl">컨디션</span></label>
         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoBefore" data-pk="before"> <span id="smsPhotoBeforeLbl">작업전</span></label>
         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoAfter" data-pk="after"> <span id="smsPhotoAfterLbl">작업후</span></label>
       </div>
-      <div id="smsPhotoNote" class="stat-sub" style="margin-top:4px; color:#6b7280;">종류별로 최대 3장까지 링크가 문구 끝에 붙습니다. 링크를 받은 사람은 누구나 사진을 볼 수 있습니다.</div>
+      <div id="smsPhotoNote" class="stat-sub" style="margin-top:4px; color:#6b7280;">"전체 사진 폴더"는 링크 1개로 모든 사진을, 종류별 체크는 선택한 종류의 폴더 링크를 붙입니다. 링크를 받은 사람은 누구나 볼 수 있습니다.</div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <button type="button" id="btnSmsOpen" class="accent" style="flex:1; min-width:140px;">문자 앱 열기</button>
@@ -2396,6 +2397,8 @@
       body: JSON.stringify({
         action: 'uploadPhoto',
         fileName: fileName,
+        plate: String(plate || '').trim() === '차량미상' ? '' : String(plate || '').trim(),
+        kind: kind,
         base64Data: prepared.base64Data
       })
     });
@@ -2832,6 +2835,25 @@
     });
     return out;
   }
+  const smsFolderCache = {};
+  // 차량번호 폴더 링크: 문자열=링크, ''=사용 불가(개별 링크로 대체), null=불러오는 중
+  function smsFolderUrl(plate, kind) {
+    const key = plate + '|' + kind;
+    if (Object.prototype.hasOwnProperty.call(smsFolderCache, key)) return smsFolderCache[key];
+    const endpoint = (state.config.syncEndpoint || '').trim();
+    if (!endpoint || !plate) return '';
+    smsFolderCache[key] = null;
+    const sep = endpoint.indexOf('?') === -1 ? '?' : '&';
+    fetch(`${endpoint}${sep}action=folderLink&plate=${encodeURIComponent(plate)}&kind=${encodeURIComponent(kind)}&_ts=${Date.now()}`, { cache: 'no-store' })
+      .then(res => res.json())
+      .then(d => { smsFolderCache[key] = (d && d.ok && d.url) ? d.url : ''; })
+      .catch(() => { smsFolderCache[key] = ''; })
+      .finally(() => {
+        const m = document.getElementById('smsSendModal');
+        if (m && m.classList.contains('open')) refreshSmsPhotoBlock();
+      });
+    return null;
+  }
   function refreshSmsPhotoBlock() {
     const v = state.vehicles.find(x => x.id === smsTargetId);
     const ta = document.getElementById('smsBody');
@@ -2841,9 +2863,30 @@
     const at = base.indexOf(SMS_PHOTO_MARK);
     if (at !== -1) base = base.slice(0, at);
     const parts = [];
-    SMS_PHOTO_KINDS.forEach(k => {
+    const allCb = document.getElementById('smsPhotoAllBox');
+    if (allCb && allCb.checked) {
+      const total = SMS_PHOTO_KINDS.reduce((n, k) => n + links[k.key].length, 0);
+      if (total) {
+        const folder = smsFolderUrl(v.plate, '');
+        if (folder === null) {
+          parts.push('(폴더 링크 불러오는 중...)');
+        } else if (folder) {
+          parts.push(folder);
+        } else {
+          const flat = [];
+          SMS_PHOTO_KINDS.forEach(k => links[k.key].forEach(u => flat.push(u)));
+          parts.push(flat.slice(0, SMS_PHOTO_MAX).join('\n'));
+        }
+      }
+    } else SMS_PHOTO_KINDS.forEach(k => {
       const cb = document.getElementById(k.cb);
-      if (cb && cb.checked && links[k.key].length) {
+      if (!(cb && cb.checked && links[k.key].length)) return;
+      const folder = smsFolderUrl(v.plate, k.key);
+      if (folder === null) {
+        parts.push(`[${k.label}]\n(폴더 링크 불러오는 중...)`);
+      } else if (folder) {
+        parts.push(`[${k.label}]\n${folder}`);
+      } else {
         parts.push(`[${k.label}]\n` + links[k.key].slice(0, SMS_PHOTO_MAX).join('\n'));
       }
     });
@@ -2862,10 +2905,15 @@
       lbl.textContent = `${k.label} (${n}장)`;
       if (n > 0) any = true;
     });
+    const allCb = document.getElementById('smsPhotoAllBox');
+    const totalN = SMS_PHOTO_KINDS.reduce((n, k) => n + links[k.key].length, 0);
+    allCb.checked = false;
+    allCb.disabled = totalN === 0;
+    document.getElementById('smsPhotoAllLbl').textContent = `전체 사진 폴더 (${totalN}장)`;
     document.getElementById('smsPhotoBox').style.display = '';
     const note = document.getElementById('smsPhotoNote');
     if (note) note.textContent = any
-      ? '종류별로 최대 3장까지 링크가 문구 끝에 붙습니다. 링크를 받은 사람은 누구나 사진을 볼 수 있습니다.'
+      ? '"전체 사진 폴더"는 링크 1개로 모든 사진을, 종류별 체크는 선택한 종류의 폴더 링크를 붙입니다. 폴더를 쓸 수 없으면 사진 링크(최대 3장)가 대신 붙습니다. 링크를 받은 사람은 누구나 볼 수 있습니다.'
       : '이 차량은 구글 드라이브에 올라간 사진이 없어 링크를 넣을 수 없습니다. 상세·수정에서 사진을 올린 뒤 다시 시도하세요.';
   }
   function openSmsModal(id, reason) {
@@ -3473,7 +3521,16 @@
     });
     document.getElementById('btnSmsOpen').addEventListener('click', launchSmsApp);
     document.getElementById('smsBody').addEventListener('input', refreshSmsLink);
-    SMS_PHOTO_KINDS.forEach(k => document.getElementById(k.cb).addEventListener('change', refreshSmsPhotoBlock));
+    SMS_PHOTO_KINDS.forEach(k => document.getElementById(k.cb).addEventListener('change', () => {
+      if (document.getElementById(k.cb).checked) document.getElementById('smsPhotoAllBox').checked = false;
+      refreshSmsPhotoBlock();
+    }));
+    document.getElementById('smsPhotoAllBox').addEventListener('change', () => {
+      if (document.getElementById('smsPhotoAllBox').checked) {
+        SMS_PHOTO_KINDS.forEach(k => { document.getElementById(k.cb).checked = false; });
+      }
+      refreshSmsPhotoBlock();
+    });
     document.getElementById('btnSmsCopy').addEventListener('click', copySmsBody);
     document.querySelectorAll('[data-close-modal]').forEach(btn => {
       btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
