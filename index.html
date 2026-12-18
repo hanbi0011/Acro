@@ -1185,7 +1185,9 @@
   const RES_KEY = 'ACRO_MOTORS_RESERVATIONS_V1';
   const CHANNEL_NAME = 'ACRO_MOTORS_SYNC_FINAL_V1';
   const MAX_PHOTOS_PER_TYPE = 30;
-  const DEFAULT_SYNC_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyIckCGYOdiNi2-gIb60HfFcqJ8JuNudQpjPxbJIxkfXGSxo04m0dzVvtnzUZHS1oRL/exec';
+  const DEFAULT_SYNC_ENDPOINT = 'https://script.google.com/macros/s/AKfycbx6dgYuQEFDb_u0QB0cRjwRqMP2quLhYaNwvySBFBi5oDK0dzNuXvufKT_xhQSMZ3_w/exec';
+  // 예전 서버 주소가 저장된 기기는 새 주소로 자동 전환 (새 서버 인증 코드가 배포된 주소)
+  const LEGACY_SYNC_ENDPOINTS = ['https://script.google.com/macros/s/AKfycbyIckCGYOdiNi2-gIb60HfFcqJ8JuNudQpjPxbJIxkfXGSxo04m0dzVvtnzUZHS1oRL/exec'];
   const AUTO_REFRESH_MS = 30000;
   const SHOP_INFO = {
     name: '아크로 공업사',
@@ -1963,7 +1965,7 @@
       state.config = {
         role: rawConfig.role === 'PARTNER' ? 'PARTNER' : 'ADMIN',
         activePartner: sanitizePartnerName(rawConfig.activePartner || ''),
-        syncEndpoint: hasCustomEndpoint ? String(rawConfig.syncEndpoint).trim() : DEFAULT_SYNC_ENDPOINT,
+        syncEndpoint: (hasCustomEndpoint && LEGACY_SYNC_ENDPOINTS.indexOf(String(rawConfig.syncEndpoint).trim()) === -1) ? String(rawConfig.syncEndpoint).trim() : DEFAULT_SYNC_ENDPOINT,
         authToken: String(rawConfig.authToken || ''),
         lockedPartner: !!rawConfig.lockedPartner
       };
