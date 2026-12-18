@@ -1089,10 +1089,14 @@
       <button type="button" id="btnSmsOpen" class="accent" style="flex:1; min-width:140px;">문자 앱 열기</button>
       <button type="button" id="btnSmsCopy" class="small" style="flex:1; min-width:100px;">문구 복사</button>
     </div>
+    <div style="margin-top:8px;">
+      <a id="smsCallLink" href="#" style="display:block; text-align:center; padding:11px; border:1px solid #059669; border-radius:10px; color:#059669; font-weight:700; text-decoration:none;">📞 고객에게 전화</a>
+    </div>
     <div id="smsHint" class="stat-sub" style="margin-top:8px; color:#6b7280;">문자 앱이 열리면 내용을 확인하고 전송을 눌러 주세요.</div>
     <div style="margin-top:10px;">
       <a id="smsLink" href="#" style="display:block; text-align:center; padding:11px; border:1px solid #2563eb; border-radius:10px; color:#2563eb; font-weight:700; text-decoration:none;">버튼이 안 되면 여기를 눌러 문자 앱 열기</a>
     </div>
+    <div id="smsVersion" class="stat-sub" style="margin-top:8px; color:#9ca3af; font-size:11px;"></div>
     <div id="smsFail" class="stat-sub" style="margin-top:8px; color:#d97706; display:none;">문자 앱이 열리지 않았다면 [문구 복사]를 누른 뒤 문자 앱에 직접 붙여넣어 보내세요. (카카오톡 등 앱 안의 브라우저나 PC에서는 열리지 않을 수 있습니다. 크롬 또는 사파리로 열어 주세요.)</div>
   </div>
 </div>
@@ -2877,19 +2881,26 @@
     });
     return out;
   }
+  const APP_VERSION = '2026-12-18 폴더링크·삭제판';
   const smsFolderCache = {};
+  const smsFolderFail = {};   // key -> 'noendpoint' | 'error'
   // 차량번호 폴더 링크: 문자열=링크, ''=사용 불가(개별 링크로 대체), null=불러오는 중
   function smsFolderUrl(plate, kind) {
     const key = plate + '|' + kind;
     if (Object.prototype.hasOwnProperty.call(smsFolderCache, key)) return smsFolderCache[key];
+    if (smsFolderFail[key]) return '';   // 방금 실패한 경우: 체크를 다시 누르면 재시도
     const endpoint = (state.config.syncEndpoint || '').trim();
-    if (!endpoint || !plate) return '';
+    if (!endpoint) { smsFolderFail[key] = 'noendpoint'; return ''; }
+    if (!plate) { smsFolderFail[key] = 'error'; return ''; }
     smsFolderCache[key] = null;
     const sep = endpoint.indexOf('?') === -1 ? '?' : '&';
     fetch(`${endpoint}${sep}action=folderLink&plate=${encodeURIComponent(plate)}&kind=${encodeURIComponent(kind)}&_ts=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.json())
-      .then(d => { smsFolderCache[key] = (d && d.ok && d.url) ? d.url : ''; })
-      .catch(() => { smsFolderCache[key] = ''; })
+      .then(d => {
+        if (d && d.ok && d.url) { smsFolderCache[key] = d.url; }
+        else { delete smsFolderCache[key]; smsFolderFail[key] = 'error'; }
+      })
+      .catch(() => { delete smsFolderCache[key]; smsFolderFail[key] = 'error'; })
       .finally(() => {
         const m = document.getElementById('smsSendModal');
         if (m && m.classList.contains('open')) refreshSmsPhotoBlock();
@@ -2934,6 +2945,21 @@
     });
     ta.value = parts.length ? base.replace(/\s+$/, '') + SMS_PHOTO_MARK + '\n' + parts.join('\n') : base.replace(/\s+$/, '');
     refreshSmsLink();
+    // 폴더 링크를 못 만든 경우 이유를 안내 (이때는 사진 개별 링크가 대신 들어갑니다)
+    const note = document.getElementById('smsPhotoNote');
+    if (note) {
+      const failed = Object.keys(smsFolderFail).filter(k => k.indexOf(v.plate + '|') === 0).map(k => smsFolderFail[k]);
+      const anyChecked = (allCb && allCb.checked) || SMS_PHOTO_KINDS.some(k => document.getElementById(k.cb).checked);
+      if (anyChecked && failed.indexOf('noendpoint') !== -1) {
+        note.textContent = '⚠ 이 기기에는 구글 웹앱 URL이 설정되어 있지 않아 폴더 링크를 만들 수 없습니다. 사진 개별 링크로 대체했습니다. [동기화·코드]에서 웹앱 URL을 입력하세요.';
+        note.style.color = '#d97706';
+      } else if (anyChecked && failed.indexOf('error') !== -1) {
+        note.textContent = '⚠ 폴더 링크를 불러오지 못해 사진 개별 링크로 대체했습니다. 인터넷 연결을 확인하고 체크를 껐다 다시 켜 보세요. 계속되면 구글 스크립트를 새 버전으로 배포했는지 확인하세요.';
+        note.style.color = '#d97706';
+      } else {
+        note.style.color = '#6b7280';
+      }
+    }
   }
   function setupSmsPhotoBox(v) {
     const links = smsPhotoLinks(v);
@@ -2975,7 +3001,16 @@
     document.getElementById('smsHint').textContent = to
       ? '문자 앱이 열리면 내용을 확인하고 전송을 눌러 주세요.'
       : '연락처가 없거나 형식이 올바르지 않습니다. 상세·수정에서 연락처를 입력하거나, 문구 복사로 직접 보내세요.';
+    const callA = document.getElementById('smsCallLink');
+    if (callA) {
+      callA.setAttribute('href', to ? `tel:${to}` : '#');
+      callA.textContent = to ? `📞 고객에게 전화 (${formatPhone(v.phone)})` : '📞 고객에게 전화 (연락처 없음)';
+      callA.style.opacity = to ? '' : '0.45';
+      callA.style.pointerEvents = to ? '' : 'none';
+    }
     document.getElementById('smsFail').style.display = 'none';
+    const ver = document.getElementById('smsVersion');
+    if (ver) ver.textContent = '앱 버전: ' + APP_VERSION;
     refreshSmsLink();
     const m = document.getElementById('smsSendModal');
     m.classList.add('open');
@@ -3563,11 +3598,14 @@
     });
     document.getElementById('btnSmsOpen').addEventListener('click', launchSmsApp);
     document.getElementById('smsBody').addEventListener('input', refreshSmsLink);
+    const clearSmsFail = () => { Object.keys(smsFolderFail).forEach(k => { delete smsFolderFail[k]; }); };
     SMS_PHOTO_KINDS.forEach(k => document.getElementById(k.cb).addEventListener('change', () => {
+      clearSmsFail();
       if (document.getElementById(k.cb).checked) document.getElementById('smsPhotoAllBox').checked = false;
       refreshSmsPhotoBlock();
     }));
     document.getElementById('smsPhotoAllBox').addEventListener('change', () => {
+      clearSmsFail();
       if (document.getElementById('smsPhotoAllBox').checked) {
         SMS_PHOTO_KINDS.forEach(k => { document.getElementById(k.cb).checked = false; });
       }
