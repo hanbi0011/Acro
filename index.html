@@ -1039,6 +1039,18 @@
       <input type="password" id="adminPinInput" placeholder="관리자 비밀번호 입력" autocomplete="off">
     </div>
     <button type="button" id="btnConfirmAdmin" class="primary" style="width:100%;">관리자 모드로 전환</button>
+    <div id="adminServerInfo" class="stat-sub" style="margin-top:8px; color:#9ca3af; font-size:11px; word-break:break-all;"></div>
+    <details style="margin-top:10px;">
+      <summary style="cursor:pointer; font-size:12px; color:#6b7280;">서버 연결 점검 · 웹앱 주소 변경</summary>
+      <div style="margin-top:8px;">
+        <input type="text" id="adminEndpointInput" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button type="button" id="btnAdminEndpointSave" class="small" style="flex:1;">주소 저장</button>
+          <button type="button" id="btnAdminServerCheck" class="small" style="flex:1;">서버 점검</button>
+        </div>
+        <div id="adminServerCheckResult" class="stat-sub" style="margin-top:8px; color:#374151; line-height:1.5; word-break:break-all;"></div>
+      </div>
+    </details>
   </div>
 </div>
 <!-- 거래처 모드 접속 모달 -->
@@ -1645,6 +1657,15 @@
   function openAdminLoginModal() {
     const inp = document.getElementById('adminPinInput');
     if (inp) inp.value = '';
+    const info = document.getElementById('adminServerInfo');
+    if (info) {
+      const ep = String(state.config.syncEndpoint || '').trim();
+      info.textContent = ep ? `연결 서버: …${ep.slice(-16)}  ·  앱 ${APP_VERSION}` : '연결 서버: 설정 안 됨 (웹앱 URL 필요)';
+    }
+    const epInp = document.getElementById('adminEndpointInput');
+    if (epInp) epInp.value = String(state.config.syncEndpoint || '').trim();
+    const chk = document.getElementById('adminServerCheckResult');
+    if (chk) chk.textContent = '';
     const m = document.getElementById('adminModal');
     if (m) { m.classList.add('open'); m.style.display = 'flex'; }
   }
@@ -1693,7 +1714,12 @@
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ ...payload, token: getAuthToken() })
-    }).then(res => res.json())
+    }).then(res => res.text().then(txt => {
+      try { return JSON.parse(txt); }
+      catch (e) {
+        return { ok: false, error: '구글 웹앱이 올바른 응답을 보내지 않았습니다. 웹앱을 "실행: 나 / 액세스: 모든 사용자"로 새 버전 배포했는지, 이 PC에서 구글 계정이 여러 개 로그인되어 있지 않은지 확인하세요.' };
+      }
+    }))
       .then(res => { if (res && res.code === 'unauthorized') handleUnauthorized(); return res; })
       .finally(() => { state.pendingWrites = Math.max(0, state.pendingWrites - 1); lastWriteAt = Date.now(); });
   }
@@ -2935,7 +2961,7 @@
     });
     return out;
   }
-  const APP_VERSION = '2026-12-18 폴더링크·삭제판';
+  const APP_VERSION = '2026-12-18 서버인증판';
   const smsFolderCache = {};
   const smsFolderFail = {};   // key -> 'noendpoint' | 'error'
   // 차량번호 폴더 링크: 문자열=링크, ''=사용 불가(개별 링크로 대체), null=불러오는 중
@@ -3164,6 +3190,38 @@
     }
     openAdminLoginModal();
   }
+  function saveAdminEndpoint() {
+    const v = (document.getElementById('adminEndpointInput').value || '').trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(v)) {
+      showToast('웹앱 주소 형식이 올바르지 않습니다. 배포 관리의 웹 앱 URL(…/exec)을 그대로 붙여넣으세요.');
+      return;
+    }
+    state.config.syncEndpoint = v;
+    state.config.authToken = '';
+    saveStorage(false);
+    openAdminLoginModal();
+    showToast('웹앱 주소를 저장했습니다. 이제 [서버 점검] 또는 로그인을 시도하세요.');
+  }
+  function checkAdminServer() {
+    const out = document.getElementById('adminServerCheckResult');
+    const ep = (document.getElementById('adminEndpointInput').value || state.config.syncEndpoint || '').trim();
+    if (!ep) { out.textContent = '웹앱 주소가 없습니다.'; return; }
+    out.textContent = '점검 중...';
+    const sep = ep.indexOf('?') === -1 ? '?' : '&';
+    fetch(`${ep}${sep}action=info&_ts=${Date.now()}`, { cache: 'no-store' })
+      .then(r => r.text())
+      .then(txt => {
+        let d = null;
+        try { d = JSON.parse(txt); } catch (e) {}
+        if (!d) { out.textContent = '❌ JSON이 아닌 응답입니다. 웹앱을 "실행: 나 / 액세스: 모든 사용자"로 배포했는지 확인하세요.'; return; }
+        if (!d.serverVersion) { out.textContent = '❌ 예전 서버 코드입니다. 이 주소에는 새 Code가 배포되지 않았습니다. (새 Code 붙여넣기 → 배포 관리 → 연필 → 새 버전 → 배포, 또는 주소가 다른 배포를 가리키는지 확인)'; return; }
+        const msgs = [`✅ 새 서버 코드 (${d.serverVersion})`];
+        msgs.push(d.adminPinSet ? '관리자 비밀번호 설정됨' : '❌ ADMIN_PIN 미설정 (스크립트 속성에 추가 필요)');
+        msgs.push(d.partnerCodesSet ? '거래처 코드 설정됨' : '⚠ 거래처 코드 없음 (initPartnerCodes 실행 필요)');
+        out.textContent = msgs.join(' · ');
+      })
+      .catch(() => { out.textContent = '❌ 서버에 연결하지 못했습니다. 인터넷·방화벽·웹앱 주소를 확인하세요.'; });
+  }
   function confirmAdminLogin() {
     const entered = (document.getElementById('adminPinInput').value || '').trim();
     if (!entered) { showToast('관리자 비밀번호를 입력하세요.'); return; }
@@ -3187,7 +3245,7 @@
           showToast((res && res.error) || '관리자 비밀번호가 일치하지 않습니다.');
         }
       })
-      .catch(() => showToast('인증 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'))
+      .catch(() => showToast('인증 서버에 연결하지 못했습니다. 인터넷 연결과 웹앱 URL(이 창 맨 아래 "연결 서버")을 확인하세요.'))
       .finally(() => {
         if (btn) btn.disabled = false;
         const inp = document.getElementById('adminPinInput');
@@ -3597,6 +3655,8 @@
   function bindEvents() {
     document.getElementById('btnAdminMode').addEventListener('click', requestAdminMode);
     document.getElementById('btnConfirmAdmin').addEventListener('click', confirmAdminLogin);
+    document.getElementById('btnAdminEndpointSave').addEventListener('click', saveAdminEndpoint);
+    document.getElementById('btnAdminServerCheck').addEventListener('click', checkAdminServer);
     document.getElementById('btnPartnerMode').addEventListener('click', openPartnerModal);
     document.getElementById('btnSyncCode').addEventListener('click', openSyncModal);
     document.getElementById('btnSaveHtml').addEventListener('click', downloadHtmlFile);
