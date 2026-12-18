@@ -1065,11 +1065,24 @@
       <label class="form-label">문자 내용 (보내기 전에 고쳐도 됩니다)</label>
       <textarea id="smsBody" rows="6" style="width:100%;"></textarea>
     </div>
+    <div class="form-group" id="smsPhotoBox">
+      <label class="form-label">사진 링크 넣기 (구글 드라이브)</label>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:13px;">
+        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoCond" data-pk="condition"> <span id="smsPhotoCondLbl">컨디션</span></label>
+        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoBefore" data-pk="before"> <span id="smsPhotoBeforeLbl">작업전</span></label>
+        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoAfter" data-pk="after"> <span id="smsPhotoAfterLbl">작업후</span></label>
+      </div>
+      <div id="smsPhotoNote" class="stat-sub" style="margin-top:4px; color:#6b7280;">종류별로 최대 3장까지 링크가 문구 끝에 붙습니다. 링크를 받은 사람은 누구나 사진을 볼 수 있습니다.</div>
+    </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <button type="button" id="btnSmsOpen" class="accent" style="flex:1; min-width:140px;">문자 앱 열기</button>
       <button type="button" id="btnSmsCopy" class="small" style="flex:1; min-width:100px;">문구 복사</button>
     </div>
     <div id="smsHint" class="stat-sub" style="margin-top:8px; color:#6b7280;">문자 앱이 열리면 내용을 확인하고 전송을 눌러 주세요.</div>
+    <div style="margin-top:10px;">
+      <a id="smsLink" href="#" style="display:block; text-align:center; padding:11px; border:1px solid #2563eb; border-radius:10px; color:#2563eb; font-weight:700; text-decoration:none;">버튼이 안 되면 여기를 눌러 문자 앱 열기</a>
+    </div>
+    <div id="smsFail" class="stat-sub" style="margin-top:8px; color:#d97706; display:none;">문자 앱이 열리지 않았다면 [문구 복사]를 누른 뒤 문자 앱에 직접 붙여넣어 보내세요. (카카오톡 등 앱 안의 브라우저나 PC에서는 열리지 않을 수 있습니다. 크롬 또는 사파리로 열어 주세요.)</div>
   </div>
 </div>
 <!-- 동기화 · 접속 코드 모달 -->
@@ -2803,6 +2816,58 @@
     const due = smsShortDate(v.dueDate);
     return `${head}${v.plate} 차량이 [${v.status}] 단계로 진행 중입니다.${due ? ` 출고예정 ${due}.` : ''} 문의 ${tel}`;
   }
+  // 문자에 넣을 사진 링크: 종류별 최대 장수
+  const SMS_PHOTO_MAX = 3;
+  const SMS_PHOTO_MARK = '\n\n▶ 사진 보기';
+  const SMS_PHOTO_KINDS = [
+    { key: 'condition', label: '컨디션', cb: 'smsPhotoCond', lbl: 'smsPhotoCondLbl' },
+    { key: 'before', label: '작업전', cb: 'smsPhotoBefore', lbl: 'smsPhotoBeforeLbl' },
+    { key: 'after', label: '작업후', cb: 'smsPhotoAfter', lbl: 'smsPhotoAfterLbl' }
+  ];
+  function smsPhotoLinks(v) {
+    const dl = buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks) || {};
+    const out = {};
+    SMS_PHOTO_KINDS.forEach(k => {
+      out[k.key] = (Array.isArray(dl[k.key]) ? dl[k.key] : []).filter(u => /^https?:/.test(u));
+    });
+    return out;
+  }
+  function refreshSmsPhotoBlock() {
+    const v = state.vehicles.find(x => x.id === smsTargetId);
+    const ta = document.getElementById('smsBody');
+    if (!v || !ta) return;
+    const links = smsPhotoLinks(v);
+    let base = ta.value;
+    const at = base.indexOf(SMS_PHOTO_MARK);
+    if (at !== -1) base = base.slice(0, at);
+    const parts = [];
+    SMS_PHOTO_KINDS.forEach(k => {
+      const cb = document.getElementById(k.cb);
+      if (cb && cb.checked && links[k.key].length) {
+        parts.push(`[${k.label}]\n` + links[k.key].slice(0, SMS_PHOTO_MAX).join('\n'));
+      }
+    });
+    ta.value = parts.length ? base.replace(/\s+$/, '') + SMS_PHOTO_MARK + '\n' + parts.join('\n') : base.replace(/\s+$/, '');
+    refreshSmsLink();
+  }
+  function setupSmsPhotoBox(v) {
+    const links = smsPhotoLinks(v);
+    let any = false;
+    SMS_PHOTO_KINDS.forEach(k => {
+      const n = links[k.key].length;
+      const cb = document.getElementById(k.cb);
+      const lbl = document.getElementById(k.lbl);
+      cb.checked = false;
+      cb.disabled = n === 0;
+      lbl.textContent = `${k.label} (${n}장)`;
+      if (n > 0) any = true;
+    });
+    document.getElementById('smsPhotoBox').style.display = '';
+    const note = document.getElementById('smsPhotoNote');
+    if (note) note.textContent = any
+      ? '종류별로 최대 3장까지 링크가 문구 끝에 붙습니다. 링크를 받은 사람은 누구나 사진을 볼 수 있습니다.'
+      : '이 차량은 구글 드라이브에 올라간 사진이 없어 링크를 넣을 수 없습니다. 상세·수정에서 사진을 올린 뒤 다시 시도하세요.';
+  }
   function openSmsModal(id, reason) {
     const v = state.vehicles.find(x => x.id === id);
     if (!v) return;
@@ -2813,24 +2878,50 @@
       : '고객에게 문자 보내기';
     document.getElementById('smsToInfo').textContent = `${v.customer || '고객'} · ${v.plate} · ` + (to ? formatPhone(v.phone) : '연락처 없음');
     document.getElementById('smsBody').value = buildStatusSms(v);
+    setupSmsPhotoBox(v);
     const openBtn = document.getElementById('btnSmsOpen');
     openBtn.disabled = !to;
     openBtn.style.opacity = to ? '' : '0.45';
     document.getElementById('smsHint').textContent = to
       ? '문자 앱이 열리면 내용을 확인하고 전송을 눌러 주세요.'
       : '연락처가 없거나 형식이 올바르지 않습니다. 상세·수정에서 연락처를 입력하거나, 문구 복사로 직접 보내세요.';
+    document.getElementById('smsFail').style.display = 'none';
+    refreshSmsLink();
     const m = document.getElementById('smsSendModal');
     m.classList.add('open');
     m.style.display = 'flex';
   }
+  function buildSmsHref(v) {
+    const to = smsDigits(v.phone);
+    if (!to) return '';
+    const body = encodeURIComponent(document.getElementById('smsBody').value || '');
+    const sep = /iPad|iPhone|iPod/.test(navigator.userAgent) ? '&' : '?';
+    return `sms:${to}${sep}body=${body}`;
+  }
+  function refreshSmsLink() {
+    const v = state.vehicles.find(x => x.id === smsTargetId);
+    const a = document.getElementById('smsLink');
+    if (!a) return;
+    const href = v ? buildSmsHref(v) : '';
+    a.setAttribute('href', href || '#');
+    a.style.opacity = href ? '' : '0.45';
+    a.style.pointerEvents = href ? '' : 'none';
+  }
   function launchSmsApp() {
     const v = state.vehicles.find(x => x.id === smsTargetId);
     if (!v) return;
-    const to = smsDigits(v.phone);
-    if (!to) { showToast('연락처가 없어 문자 앱을 열 수 없습니다.'); return; }
-    const body = encodeURIComponent(document.getElementById('smsBody').value || '');
-    const sep = /iPad|iPhone|iPod/.test(navigator.userAgent) ? '&' : '?';
-    window.location.href = `sms:${to}${sep}body=${body}`;
+    const href = buildSmsHref(v);
+    if (!href) { showToast('연락처가 없어 문자 앱을 열 수 없습니다.'); return; }
+    // 실제 링크를 눌러 이동하는 방식이 가장 안정적 (홈 화면 앱·일부 브라우저 대응)
+    const a = document.createElement('a');
+    a.href = href;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a); }, 500);
+    // 1.5초 뒤에도 화면이 그대로면 안내 표시
+    const fail = document.getElementById('smsFail');
+    setTimeout(() => { if (!document.hidden && fail) fail.style.display = 'block'; }, 1500);
   }
   function copySmsBody() {
     const text = document.getElementById('smsBody').value || '';
@@ -3381,6 +3472,8 @@
       }
     });
     document.getElementById('btnSmsOpen').addEventListener('click', launchSmsApp);
+    document.getElementById('smsBody').addEventListener('input', refreshSmsLink);
+    SMS_PHOTO_KINDS.forEach(k => document.getElementById(k.cb).addEventListener('change', refreshSmsPhotoBlock));
     document.getElementById('btnSmsCopy').addEventListener('click', copySmsBody);
     document.querySelectorAll('[data-close-modal]').forEach(btn => {
       btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
