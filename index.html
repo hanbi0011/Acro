@@ -1032,11 +1032,11 @@
       <button type="button" class="small" data-close-modal="adminModal">닫기 ✕</button>
     </div>
     <p class="brand-desc" style="white-space:normal; margin-bottom:10px;">
-      거래처 모드에서 전체 관리자 화면으로 돌아오려면 <strong>관리자 비밀번호(PIN)</strong>를 입력해야 합니다.
+      관리자 화면(전체 차량·저장·삭제)을 쓰려면 <strong>관리자 비밀번호(PIN)</strong>를 입력해야 합니다. 비밀번호는 구글 서버에서 확인합니다.
     </p>
     <div class="form-group">
       <label class="form-label">관리자 비밀번호 (PIN)</label>
-      <input type="password" id="adminPinInput" placeholder="관리자 비밀번호 입력 (초기값: ACRO-0000)">
+      <input type="password" id="adminPinInput" placeholder="관리자 비밀번호 입력" autocomplete="off">
     </div>
     <button type="button" id="btnConfirmAdmin" class="primary" style="width:100%;">관리자 모드로 전환</button>
   </div>
@@ -1054,7 +1054,7 @@
     </div>
     <div class="form-group">
       <label class="form-label">거래처 접속 코드 (PIN) *</label>
-      <input type="text" id="partnerPinInput" placeholder="예: ACRO-BYD-CJ">
+      <input type="text" id="partnerPinInput" placeholder="거래처 접속 코드 입력" autocomplete="off">
       <div id="partnerPinHint" class="stat-sub" style="margin-top:4px; color:#6b7280;"></div>
     </div>
     <button type="button" id="btnSwitchPartner" class="accent" style="width:100%;">해당 거래처 차량만 보기</button>
@@ -1117,7 +1117,7 @@
       </div>
       <div>
         <label class="form-label">관리자 비밀번호 (PIN)</label>
-        <input type="text" id="adminPinSettingInput" placeholder="예: ACRO-0000">
+        <div class="stat-sub" style="color:#6b7280; line-height:1.5;">보안을 위해 이 앱에 저장하거나 표시하지 않습니다. 구글 앱스 스크립트의 <strong>스크립트 속성 ADMIN_PIN</strong>에서만 변경합니다.</div>
       </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
@@ -1173,7 +1173,6 @@
   const RES_KEY = 'ACRO_MOTORS_RESERVATIONS_V1';
   const CHANNEL_NAME = 'ACRO_MOTORS_SYNC_FINAL_V1';
   const MAX_PHOTOS_PER_TYPE = 30;
-  const DEFAULT_ADMIN_PIN = 'ACRO-0000';
   const DEFAULT_SYNC_ENDPOINT = 'https://script.google.com/macros/s/AKfycbyIckCGYOdiNi2-gIb60HfFcqJ8JuNudQpjPxbJIxkfXGSxo04m0dzVvtnzUZHS1oRL/exec';
   const AUTO_REFRESH_MS = 30000;
   const SHOP_INFO = {
@@ -1215,19 +1214,19 @@
     return false;
   }
   const DEFAULT_PARTNERS = [
-    { name: '청주 BYD', code: 'ACRO-BYD-CJ' },
-    { name: '대전 BYD', code: 'ACRO-BYD-DJ' },
-    { name: '대전 지프', code: 'ACRO-JEEP-DJ' },
-    { name: '안수상', code: 'ACRO-ANS' },
-    { name: '정재식', code: 'ACRO-JJS' },
-    { name: '119렉카', code: 'ACRO-119' },
-    { name: '스피드메이트', code: 'ACRO-SM' },
-    { name: '케이카', code: 'ACRO-KCAR' },
-    { name: '일반 개인고객', code: 'ACRO-PERS' },
-    { name: '최인호', code: 'ACRO-CIH' },
-    { name: '김연동', code: 'ACRO-KYD' },
-    { name: '르노 반석', code: 'ACRO-RENAULT-BS' },
-    { name: '기타 협력 거래처', code: 'ACRO-ETC' }
+    { name: '청주 BYD' },
+    { name: '대전 BYD' },
+    { name: '대전 지프' },
+    { name: '안수상' },
+    { name: '정재식' },
+    { name: '119렉카' },
+    { name: '스피드메이트' },
+    { name: '케이카' },
+    { name: '일반 개인고객' },
+    { name: '최인호' },
+    { name: '김연동' },
+    { name: '르노 반석' },
+    { name: '기타 협력 거래처' }
   ];
   const EXCLUDED_PARTNERS = ['롯데렌터카 대전지점', '수입차 인증중고 딜러'];
   const STATUS_LIST = ['입고·견적 대기', '판금 진행', '도장 진행', '조립 대기', '출고 대기·완료'];
@@ -1415,7 +1414,7 @@
       role: 'ADMIN',
       activePartner: '',
       syncEndpoint: DEFAULT_SYNC_ENDPOINT,
-      adminPin: DEFAULT_ADMIN_PIN,
+      authToken: '',
       lockedPartner: false
     },
     statusFilter: 'ALL',
@@ -1637,6 +1636,54 @@
       };
     }
   } catch (e) {}
+  /* ===================== 로그인(토큰) · 서버 인증 ===================== */
+  function fetchAfterLogin() { setTimeout(() => fetchRemoteVehicles({ silent: true }), 1400); }
+  let pendingPartnerLogin = null;   // 거래처 전용 링크로 들어온 경우 서버 확인 대기
+  let lastUnauthAt = 0;
+  state.partnerCodes = {};          // 관리자 로그인 후 서버에서 불러온 거래처 코드 (화면 메모리에만 보관)
+  function getAuthToken() { return String(state.config.authToken || ''); }
+  function openAdminLoginModal() {
+    const inp = document.getElementById('adminPinInput');
+    if (inp) inp.value = '';
+    const m = document.getElementById('adminModal');
+    if (m) { m.classList.add('open'); m.style.display = 'flex'; }
+  }
+  function handleUnauthorized() {
+    state.config.authToken = '';
+    saveStorage(false);
+    const now = Date.now();
+    if (now - lastUnauthAt < 15000) return;
+    lastUnauthAt = now;
+    if (state.config.role === 'ADMIN') {
+      showToast('관리자 로그인이 필요합니다. 비밀번호를 입력하세요.');
+      openAdminLoginModal();
+    } else {
+      showToast('거래처 접속 확인이 필요합니다. [거래처 모드]에서 접속 코드를 입력하세요.');
+    }
+  }
+  function loginPartnerWithCode(name, code, done) {
+    const endpoint = (state.config.syncEndpoint || '').trim();
+    if (!endpoint) { showToast('구글 웹앱 URL이 설정되어 있지 않아 접속할 수 없습니다.'); done(false); return; }
+    postToBackend({ action: 'verifyPartner', partner: name, code: code })
+      .then(res => {
+        if (res && res.ok && res.token) {
+          state.config.authToken = res.token;
+          saveStorage(false);
+          done(true);
+        } else {
+          showToast((res && res.error) || '거래처 접속 코드가 올바르지 않습니다.');
+          done(false);
+        }
+      })
+      .catch(() => { showToast('인증 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'); done(false); });
+  }
+  function loadPartnerCodes(done) {
+    if (state.config.role !== 'ADMIN' || !getAuthToken()) { if (done) done(); return; }
+    postToBackend({ action: 'getPartnerCodes' })
+      .then(res => { if (res && res.ok && res.codes) state.partnerCodes = res.codes; })
+      .catch(() => {})
+      .finally(() => { if (done) done(); });
+  }
   function postToBackend(payload) {
     const url = (state.config.syncEndpoint || '').trim();
     if (!url) return Promise.resolve(null);
@@ -1645,8 +1692,9 @@
     return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({ ...payload, token: getAuthToken() })
     }).then(res => res.json())
+      .then(res => { if (res && res.code === 'unauthorized') handleUnauthorized(); return res; })
       .finally(() => { state.pendingWrites = Math.max(0, state.pendingWrites - 1); lastWriteAt = Date.now(); });
   }
   function parseRemoteVehicleList(data) {
@@ -1670,10 +1718,11 @@
     isSyncingRemote = true;
     const fetchStartedAt = Date.now();
     const sep = url.indexOf('?') === -1 ? '?' : '&';
-    const fetchUrl = `${url}${sep}action=list&_ts=${Date.now()}`;
+    const fetchUrl = `${url}${sep}action=list&token=${encodeURIComponent(getAuthToken())}&_ts=${Date.now()}`;
     fetch(fetchUrl, { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
+        if (data && data.code === 'unauthorized') { handleUnauthorized(); return; }
         const list = parseRemoteVehicleList(data);
         if (!list) {
           if (!silent) showToast('불러올 차량 목록 형식이 올바르지 않습니다.');
@@ -1722,12 +1771,12 @@
       if (document.hidden) return;
       if (isAnyModalOpen()) return;
       if (state.uploadingCount > 0 || state.pendingWrites > 0) return;
-      if ((state.config.syncEndpoint || '').trim()) {
+      if ((state.config.syncEndpoint || '').trim() && getAuthToken()) {
         fetchRemoteVehicles({ silent: true });
       }
     }, AUTO_REFRESH_MS);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !isAnyModalOpen() && state.pendingWrites === 0 && (state.config.syncEndpoint || '').trim()) {
+      if (!document.hidden && !isAnyModalOpen() && state.pendingWrites === 0 && (state.config.syncEndpoint || '').trim() && getAuthToken()) {
         fetchRemoteVehicles({ silent: true });
       }
     });
@@ -1773,7 +1822,7 @@
         if (!EXCLUDED_PARTNERS.includes(p.name.trim())) {
           map.set(cleanName, {
             name: cleanName,
-            code: p.code || (map.get(cleanName) && map.get(cleanName).code) || 'ACRO-PTR'
+            code: ''
           });
         }
       });
@@ -1889,7 +1938,7 @@
         role: rawConfig.role === 'PARTNER' ? 'PARTNER' : 'ADMIN',
         activePartner: sanitizePartnerName(rawConfig.activePartner || ''),
         syncEndpoint: hasCustomEndpoint ? String(rawConfig.syncEndpoint).trim() : DEFAULT_SYNC_ENDPOINT,
-        adminPin: rawConfig.adminPin || DEFAULT_ADMIN_PIN,
+        authToken: String(rawConfig.authToken || ''),
         lockedPartner: !!rawConfig.lockedPartner
       };
     } catch (e) {}
@@ -1904,10 +1953,13 @@
       if (urlPartner) {
         const cleanP = sanitizePartnerName(urlPartner);
         const found = DEFAULT_PARTNERS.find(p => p.name === cleanP);
-        if (found && (!urlCode || urlCode === found.code.toUpperCase())) {
+        if (found) {
+          // 화면은 먼저 해당 거래처 전용(읽기 전용)으로 잠그고, 코드는 서버에서 확인해 통과해야 데이터가 내려옵니다.
           state.config.role = 'PARTNER';
           state.config.activePartner = found.name;
           state.config.lockedPartner = true;
+          state.config.authToken = '';
+          pendingPartnerLogin = { name: found.name, code: urlCode };
         }
       }
     } catch (e) {}
@@ -2425,10 +2477,12 @@
         fileName: fileName,
         plate: String(plate || '').trim() === '차량미상' ? '' : String(plate || '').trim(),
         kind: kind,
+        token: getAuthToken(),
         base64Data: prepared.base64Data
       })
     });
     const data = await res.json();
+    if (data && data.code === 'unauthorized') handleUnauthorized();
     if (!data || data.ok === false || (!data.url && !data.thumbUrl)) {
       throw new Error((data && data.error) || '드라이브 업로드 실패');
     }
@@ -2894,7 +2948,7 @@
     if (!plate) { smsFolderFail[key] = 'error'; return ''; }
     smsFolderCache[key] = null;
     const sep = endpoint.indexOf('?') === -1 ? '?' : '&';
-    fetch(`${endpoint}${sep}action=folderLink&plate=${encodeURIComponent(plate)}&kind=${encodeURIComponent(kind)}&_ts=${Date.now()}`, { cache: 'no-store' })
+    fetch(`${endpoint}${sep}action=folderLink&plate=${encodeURIComponent(plate)}&kind=${encodeURIComponent(kind)}&token=${encodeURIComponent(getAuthToken())}&_ts=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(d => {
         if (d && d.ok && d.url) { smsFolderCache[key] = d.url; }
@@ -3098,49 +3152,49 @@
     const p = state.partners.find(item => item.name === name);
     const hintEl = document.getElementById('partnerPinHint');
     if (state.config.role === 'ADMIN') {
-      hintEl.textContent = p ? `관리자 확인용 접속 코드: ${p.code}` : '';
+      hintEl.textContent = (p && state.partnerCodes[p.name]) ? `관리자 확인용 접속 코드: ${state.partnerCodes[p.name]}` : '';
     } else {
       hintEl.textContent = '아크로 공업사에서 안내받은 거래처 접속 코드를 입력하세요.';
     }
   }
   function requestAdminMode() {
-    if (state.config.role === 'ADMIN') {
+    if (state.config.role === 'ADMIN' && getAuthToken()) {
       showToast('현재 관리자 모드로 접속 중입니다.');
       return;
     }
-    document.getElementById('adminPinInput').value = '';
-    const m = document.getElementById('adminModal');
-    if (m) {
-      m.classList.add('open');
-      m.style.display = 'flex';
-    }
+    openAdminLoginModal();
   }
   function confirmAdminLogin() {
-    const entered = (document.getElementById('adminPinInput').value || '').trim().toUpperCase();
-    const expected = (state.config.adminPin || DEFAULT_ADMIN_PIN).trim().toUpperCase();
-    if (!entered || entered !== expected) {
-      showToast('관리자 비밀번호가 일치하지 않습니다.');
-      return;
-    }
-    state.config.role = 'ADMIN';
-    state.config.activePartner = '';
-    state.config.lockedPartner = false;
-    saveStorage(false);
-    closeModal('adminModal');
-    renderAll();
-    showToast('관리자 모드로 인증되었습니다. 모든 거래처 차량을 볼 수 있습니다.');
+    const entered = (document.getElementById('adminPinInput').value || '').trim();
+    if (!entered) { showToast('관리자 비밀번호를 입력하세요.'); return; }
+    const endpoint = (state.config.syncEndpoint || '').trim();
+    if (!endpoint) { showToast('관리자 인증에는 구글 웹앱 URL 설정이 필요합니다.'); return; }
+    const btn = document.getElementById('btnConfirmAdmin');
+    if (btn) btn.disabled = true;
+    postToBackend({ action: 'verifyAdmin', pin: entered })
+      .then(res => {
+        if (res && res.ok && res.token) {
+          state.config.authToken = res.token;
+          state.config.role = 'ADMIN';
+          state.config.activePartner = '';
+          state.config.lockedPartner = false;
+          saveStorage(false);
+          closeModal('adminModal');
+          renderAll();
+          showToast('관리자 모드로 인증되었습니다. 모든 거래처 차량을 볼 수 있습니다.');
+          fetchAfterLogin();
+        } else {
+          showToast((res && res.error) || '관리자 비밀번호가 일치하지 않습니다.');
+        }
+      })
+      .catch(() => showToast('인증 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'))
+      .finally(() => {
+        if (btn) btn.disabled = false;
+        const inp = document.getElementById('adminPinInput');
+        if (inp) inp.value = '';
+      });
   }
-  function switchToPartner(directName = '') {
-    const name = directName || document.getElementById('partnerAuthSelect').value;
-    const inputCode = directName ? '' : (document.getElementById('partnerPinInput').value || '').trim().toUpperCase();
-    const p = state.partners.find(item => item.name === name);
-    if (!p) return;
-    if (!directName) {
-      if (!inputCode || inputCode !== p.code.toUpperCase()) {
-        showToast('거래처 접속 코드가 올바르지 않습니다.');
-        return;
-      }
-    }
+  function applyPartnerRole(p) {
     state.config.role = 'PARTNER';
     state.config.activePartner = p.name;
     state.config.lockedPartner = true;
@@ -3150,13 +3204,37 @@
     renderAll();
     showToast(`${p.name} 전용 모드입니다. 해당 거래처 입고 차량만 표시됩니다.`);
   }
+  function switchToPartner(directName = '') {
+    const name = directName || document.getElementById('partnerAuthSelect').value;
+    const p = state.partners.find(item => item.name === name);
+    if (!p) return;
+    if (directName) {
+      // 관리자 미리보기: 관리자 로그인 상태에서만 가능 (관리자 토큰은 그대로 유지)
+      if (state.config.role !== 'ADMIN' || !getAuthToken()) return;
+      applyPartnerRole(p);
+      return;
+    }
+    const inputCode = (document.getElementById('partnerPinInput').value || '').trim();
+    if (!inputCode) { showToast('거래처 접속 코드를 입력하세요.'); return; }
+    const btn = document.getElementById('btnSwitchPartner');
+    if (btn) btn.disabled = true;
+    loginPartnerWithCode(p.name, inputCode, ok => {
+      if (btn) btn.disabled = false;
+      const inp = document.getElementById('partnerPinInput');
+      if (inp) inp.value = '';
+      if (ok) {
+        applyPartnerRole(p);
+        fetchAfterLogin();
+      }
+    });
+  }
   function buildPartnerShareUrl(partnerObj) {
     const base = window.location.origin && window.location.origin !== 'null'
       ? (window.location.origin + window.location.pathname)
       : 'https://hanbi0011.github.io/Acro/';
     const params = new URLSearchParams();
     params.set('partner', partnerObj.name);
-    params.set('code', partnerObj.code);
+    params.set('code', state.partnerCodes[partnerObj.name] || '');
     if (state.config.syncEndpoint) {
       params.set('sync', state.config.syncEndpoint);
     }
@@ -3165,6 +3243,7 @@
   function copyPartnerShareLink(partnerName) {
     const p = state.partners.find(item => item.name === partnerName);
     if (!p) return;
+    if (!state.partnerCodes[p.name]) { showToast('거래처 코드를 아직 불러오지 못했습니다. 잠시 후 다시 눌러 주세요.'); return; }
     const shareUrl = buildPartnerShareUrl(p);
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(shareUrl)
@@ -3179,20 +3258,20 @@
     tbody.innerHTML = state.partners.map(p => `
       <tr>
         <td><strong>${escapeHtml(p.name)}</strong></td>
-        <td><code>${escapeHtml(p.code)}</code></td>
+        <td><code>${escapeHtml(state.partnerCodes[p.name] || '불러오는 중... (서버 코드 미설정이면 비어 있음)')}</code></td>
         <td><button type="button" class="small btn-copy-partner-link" data-pname="${escapeHtml(p.name)}">링크 복사</button></td>
         <td><button type="button" class="small btn-quick-partner" data-pname="${escapeHtml(p.name)}">미리보기</button></td>
       </tr>
     `).join('');
   }
   function openSyncModal() {
-    if (state.config.role !== 'ADMIN') {
+    if (state.config.role !== 'ADMIN' || !getAuthToken()) {
       requestAdminMode();
       return;
     }
     document.getElementById('syncEndpointInput').value = state.config.syncEndpoint || '';
-    document.getElementById('adminPinSettingInput').value = state.config.adminPin || DEFAULT_ADMIN_PIN;
     renderPartnerCodeTable();
+    loadPartnerCodes(renderPartnerCodeTable);
     const m = document.getElementById('syncModal');
     if (m) {
       m.classList.add('open');
@@ -3201,14 +3280,10 @@
   }
   function saveSyncEndpoint() {
     state.config.syncEndpoint = (document.getElementById('syncEndpointInput').value || '').trim();
-    const newAdminPin = (document.getElementById('adminPinSettingInput').value || '').trim();
-    if (newAdminPin) {
-      state.config.adminPin = newAdminPin;
-    }
     saveStorage(false);
     renderAll();
     closeModal('syncModal');
-    showToast(state.config.syncEndpoint ? '웹앱 URL 및 관리자 PIN이 저장되었습니다.' : '설정이 저장되었습니다.');
+    showToast(state.config.syncEndpoint ? '웹앱 URL이 저장되었습니다.' : '설정이 저장되었습니다.');
   }
   function pullFromRemoteEndpoint() {
     const inputUrl = (document.getElementById('syncEndpointInput').value || state.config.syncEndpoint || '').trim();
@@ -3679,8 +3754,28 @@
   loadReservations();
   bindEvents();
   renderAll();
+  try {   // 주소창·기록에 접속 코드가 남지 않도록 제거
+    if (window.location.search.indexOf('code=') !== -1 && window.history && window.history.replaceState) {
+      const u = new URL(window.location.href);
+      u.searchParams.delete('code');
+      window.history.replaceState(null, '', u.toString());
+    }
+  } catch (e) {}
   if ((state.config.syncEndpoint || '').trim()) {
-    fetchRemoteVehicles({ silent: true, customUrl: state.config.syncEndpoint });
+    if (pendingPartnerLogin) {
+      const pl = pendingPartnerLogin;
+      pendingPartnerLogin = null;
+      if (!pl.code) {
+        showToast('거래처 접속 코드가 없는 링크입니다. 관리자에게 전용 링크를 다시 받으세요.');
+      } else {
+        loginPartnerWithCode(pl.name, pl.code, ok => { if (ok) fetchAfterLogin(); });
+      }
+    } else if (state.config.role === 'ADMIN' && !getAuthToken()) {
+      showToast('관리자 로그인이 필요합니다. 비밀번호를 입력하세요.');
+      openAdminLoginModal();
+    } else if (getAuthToken()) {
+      fetchRemoteVehicles({ silent: true, customUrl: state.config.syncEndpoint });
+    }
   }
   startAutoRefresh();
 })();
