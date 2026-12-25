@@ -1186,6 +1186,8 @@
   const RES_KEY = 'ACRO_MOTORS_RESERVATIONS_V1';
   const CHANNEL_NAME = 'ACRO_MOTORS_SYNC_FINAL_V1';
   const MAX_PHOTOS_PER_TYPE = 30;
+  // 빠른 사진 저장소(Cloudflare R2). 비워 두면('') 예전처럼 구글 드라이브로 올립니다.
+  const PHOTO_ENDPOINT = 'https://twilight-queen-6b44.acro-photos.workers.dev';
   const DEFAULT_SYNC_ENDPOINT = 'https://script.google.com/macros/s/AKfycbx6dgYuQEFDb_u0QB0cRjwRqMP2quLhYaNwvySBFBi5oDK0dzNuXvufKT_xhQSMZ3_w/exec';
   // 예전 서버 주소가 저장된 기기는 새 주소로 자동 전환 (새 서버 인증 코드가 배포된 주소)
   const LEGACY_SYNC_ENDPOINTS = ['https://script.google.com/macros/s/AKfycbyIckCGYOdiNi2-gIb60HfFcqJ8JuNudQpjPxbJIxkfXGSxo04m0dzVvtnzUZHS1oRL/exec'];
@@ -1531,6 +1533,7 @@
     if (extracted) {
       return `https://drive.google.com/thumbnail?id=${extracted}&sz=w800`;
     }
+    if (/\/p\/[a-z0-9]{10,40}\.jpg$/.test(String(url || ''))) return String(url).replace(/\.jpg$/, '_t.jpg');
     return url || '';
   }
   function normalizePhotoItem(item, kind = 'photo') {
@@ -1553,7 +1556,7 @@
       const rawUrl = item.url || item.driveUrl || item.thumbUrl || '';
       const fileId = item.id || extractDriveFileId(rawUrl);
       const url = rawUrl || (fileId ? `https://drive.google.com/file/d/${fileId}/view` : '');
-      const thumbUrl = item.thumbUrl || (fileId ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w800` : url);
+      const thumbUrl = item.thumbUrl || (fileId ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w800` : buildThumbFromIdOrUrl('', url));
       if (!url && !thumbUrl) return null;
       return {
         id: fileId,
@@ -2560,7 +2563,100 @@
       reader.readAsDataURL(file);
     });
   }
+  /* ===== 빠른 사진 저장소(R2) 업로드 ===== */
+  function dataUrlToBlob(u) {
+    const parts = String(u).split(',');
+    const bin = atob(parts[1] || '');
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: 'image/jpeg' });
+  }
+  function makeThumbBlob(dataUrl) {
+    return new Promise(resolve => {
+      const im = new Image();
+      im.onload = () => {
+        const sc = Math.min(1, 360 / (im.width || 360));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * sc));
+        c.height = Math.max(1, Math.round(im.height * sc));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        c.toBlob(b => resolve(b), 'image/jpeg', 0.7);
+      };
+      im.onerror = () => resolve(null);
+      im.src = dataUrl;
+    });
+  }
+  function newPhotoId() {
+    const a = new Uint8Array(8);
+    crypto.getRandomValues(a);
+    return 'a' + Date.now().toString(36) + Array.from(a, b => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
+  }
+  async function putPhotoToR2(blob, id, variant, plate, kind) {
+    const res = await fetch(PHOTO_ENDPOINT + '/upload', {
+      method: 'POST',
+      body: blob,
+      headers: {
+        'Authorization': 'Bearer ' + getAuthToken(),
+        'Content-Type': 'image/jpeg',
+        'X-Id': id,
+        'X-Variant': variant,
+        'X-Plate': encodeURIComponent(plate || ''),
+        'X-Kind': kind
+      }
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (res.status === 401 || (data && data.code === 'unauthorized')) { handleUnauthorized(); const er = new Error('로그인이 필요합니다.'); er.unauthorized = true; throw er; }
+    if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || ('사진 서버 오류 (' + res.status + ')'));
+    return data;
+  }
+  async function uploadSinglePhotoToR2(prepared, kind, plate, index) {
+    const full = dataUrlToBlob(prepared.base64Data);
+    const thumb = (await makeThumbBlob(prepared.base64Data)) || full;
+    const id = newPhotoId();
+    const plateStr = String(plate || '').trim() === '차량미상' ? '' : String(plate || '').trim();
+    let lastErr;
+    for (let t = 0; t < 3; t++) {
+      try {
+        const main = await putPhotoToR2(full, id, 'full', plateStr, kind);
+        try { await putPhotoToR2(thumb, id, 'thumb', plateStr, kind); }
+        catch (e2) { await putPhotoToR2(full, id, 'thumb', plateStr, kind); }   // 미리보기가 실패하면 본 사진으로 대체
+        return normalizePhotoItem({
+          id: '', name: id + '.jpg', kind: kind,
+          url: main.url, thumbUrl: main.url.replace(/\.jpg$/, '_t.jpg'), driveUrl: main.url
+        }, kind);
+      } catch (err) {
+        lastErr = err;
+        if (err && err.unauthorized) throw err;
+        await new Promise(r => setTimeout(r, 700 * (t + 1)));
+      }
+    }
+    throw lastErr;
+  }
+  function r2IdsOfPhotos(v) {
+    const ids = new Set();
+    if (!v) return ids;
+    const dl = buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks) || {};
+    ['condition', 'before', 'after'].forEach(k => (dl[k] || []).forEach(u => {
+      const m = String(u).match(/\/p\/([a-z0-9]{10,40})\.jpg$/);
+      if (m && PHOTO_ENDPOINT && String(u).indexOf(PHOTO_ENDPOINT + '/p/') === 0) ids.add(m[1]);
+    }));
+    return ids;
+  }
+  function deleteR2Photos(idList) {
+    const ids = Array.from(idList || []);
+    if (!PHOTO_ENDPOINT || !ids.length) return;
+    fetch(PHOTO_ENDPOINT + '/delete', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + getAuthToken(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: ids })
+    }).catch(() => {});
+  }
   async function uploadSinglePhotoToDrive(prepared, kind, plate, index) {
+    if (PHOTO_ENDPOINT && /^data:image\/jpeg/.test(String(prepared.base64Data || ''))) {
+      try { return await uploadSinglePhotoToR2(prepared, kind, plate, index); }
+      catch (e) { if (e && e.unauthorized) throw e; /* 사진 서버 실패 시 구글 드라이브로 대체 */ }
+    }
     const endpoint = (state.config.syncEndpoint || '').trim();
     if (!endpoint) {
       throw new Error('구글 앱스 스크립트 웹앱 URL이 설정되어 있지 않습니다.');
@@ -2619,29 +2715,38 @@
     updateSubmitLock();
     let successCount = 0;
     let failCount = 0;
-    for (let i = 0; i < sliceFiles.length; i++) {
-      setUploadStatus(kind, `구글 드라이브 업로드 중... (${i + 1}/${sliceFiles.length})`);
-      try {
-        const prepared = await prepareImageForDrive(sliceFiles[i]);
-        const uploadedItem = await uploadSinglePhotoToDrive(prepared, kind, plate, i);
-        const arr = getTempPhotoArray(kind);
-        if (arr.length < MAX_PHOTOS_PER_TYPE && uploadedItem) {
-          arr.push(uploadedItem);
-          successCount++;
-          renderPhotoPreviews();
+    let finished = 0;
+    let nextIdx = 0;
+    const storeName = PHOTO_ENDPOINT ? '사진 서버' : '구글 드라이브';
+    setUploadStatus(kind, `${storeName} 업로드 중... (0/${sliceFiles.length})`);
+    async function uploadWorker() {
+      while (nextIdx < sliceFiles.length) {
+        const i = nextIdx++;
+        try {
+          const prepared = await prepareImageForDrive(sliceFiles[i]);
+          const uploadedItem = await uploadSinglePhotoToDrive(prepared, kind, plate, i);
+          const arr = getTempPhotoArray(kind);
+          if (arr.length < MAX_PHOTOS_PER_TYPE && uploadedItem) {
+            arr.push(uploadedItem);
+            successCount++;
+            renderPhotoPreviews();
+          }
+        } catch (err) {
+          failCount++;
+        } finally {
+          finished++;
+          state.uploadingCount = Math.max(0, state.uploadingCount - 1);
+          updateSubmitLock();
+          setUploadStatus(kind, `${storeName} 업로드 중... (${finished}/${sliceFiles.length})`);
         }
-      } catch (err) {
-        failCount++;
-      } finally {
-        state.uploadingCount = Math.max(0, state.uploadingCount - 1);
-        updateSubmitLock();
       }
     }
+    await Promise.all(Array.from({ length: Math.min(PHOTO_ENDPOINT ? 3 : 1, sliceFiles.length) }, uploadWorker));
     if (failCount === 0) {
-      setUploadStatus(kind, `✓ 구글 드라이브(ACRO_차량사진)에 ${successCount}장 저장 완료`);
-      showToast(`구글 드라이브에 ${successCount}장이 업로드되었습니다.`);
+      setUploadStatus(kind, `✓ ${storeName}에 ${successCount}장 저장 완료`);
+      showToast(`${storeName}에 ${successCount}장이 업로드되었습니다.`);
     } else {
-      setUploadStatus(kind, `성공 ${successCount}장 / 실패 ${failCount}장 (웹앱 배포 권한 확인 필요)`);
+      setUploadStatus(kind, `성공 ${successCount}장 / 실패 ${failCount}장 (네트워크 또는 로그인 확인 필요)`);
       showToast(`일부 사진(${failCount}장) 업로드에 실패했습니다.`);
     }
   }
@@ -2912,6 +3017,10 @@
       if (frMap[payload.id]) { delete frMap[payload.id]; saveFirstRegMap(frMap); }
     }
     if (id) {
+      if (existing) {   // 수정하면서 뺀 사진은 빠른 사진 저장소에서도 삭제
+        const keepIds = r2IdsOfPhotos(payload);
+        deleteR2Photos(Array.from(r2IdsOfPhotos(existing)).filter(x => !keepIds.has(x)));
+      }
       state.vehicles = state.vehicles.map(v => v.id === id ? payload : v);
       showToast(`차량 정보가 수정되었습니다. (R/O #${payload.roNo})`);
     } else {
@@ -2974,6 +3083,7 @@
       : '';
     if (!confirm(`'${target ? target.plate : ''}' 차량 입고 내역을 삭제하시겠습니까?${warn}`)) return;
     state.vehicles = state.vehicles.filter(v => v.id !== id);
+    if (target) deleteR2Photos(r2IdsOfPhotos(target));   // 빠른 사진 저장소의 파일도 함께 삭제
     saveStorage(true);
     renderAll();
     showToast('삭제되었습니다.');
