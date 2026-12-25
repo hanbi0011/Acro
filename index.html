@@ -912,7 +912,7 @@
         <div>
           <label class="form-label">담당 정비사 / 팀장</label>
           <select id="fTech">
-            <option value="판금부 최성윤 팀장">판금부 최성윤 팀장</option>
+            <option value="판금부 최성운">판금부 최성운</option>
             <option value="도장부 강신철">도장부 강신철</option>
             <option value="정비부 이성제 팀장">정비부 이성제 팀장</option>
           </select>
@@ -943,10 +943,10 @@
         <label class="form-label">정비/파손 메모 (줄바꿈 시 작업지시서 항목으로 자동 반영)</label>
         <textarea id="fMemo" placeholder="파손 위치, 교환/판금 내용, 특이사항을 입력하세요"></textarea>
       </div>
-      <!-- 차량 컨디션 체크 사진 (최대 30장 · 구글 드라이브 업로드) -->
+      <!-- 차량 컨디션 체크 사진 (최대 30장) -->
       <div class="photo-zone condition form-group">
         <div class="photo-meta-row">
-          <label class="form-label" style="margin:0;">🩺 차량 컨디션 체크 사진 (최대 30장 · 드라이브 저장)</label>
+          <label class="form-label" style="margin:0;">🩺 차량 컨디션 체크 사진 (최대 30장)</label>
           <span id="conditionCountBadge" class="photo-count">0 / 30장</span>
         </div>
         <div class="stat-sub" style="margin-bottom:6px;">계기판(주행거리·경고등), 타이어 마모, 실내·외관 기존 상태 기록</div>
@@ -954,20 +954,20 @@
         <div id="conditionUploadStatus" class="upload-status-text" style="display:none;"></div>
         <div id="conditionPhotoPreview" class="photo-grid"></div>
       </div>
-      <!-- 작업전 사진 (최대 30장 · 구글 드라이브 업로드) -->
+      <!-- 판금 사진 (최대 30장) -->
       <div class="photo-zone form-group">
         <div class="photo-meta-row">
-          <label class="form-label" style="margin:0;">📷 작업전 사진 (최대 30장 · 드라이브 저장)</label>
+          <label class="form-label" style="margin:0;">🔨 판금 사진 (최대 30장)</label>
           <span id="beforeCountBadge" class="photo-count">0 / 30장</span>
         </div>
         <input type="file" id="beforePhotoInput" accept="image/*" multiple>
         <div id="beforeUploadStatus" class="upload-status-text" style="display:none;"></div>
         <div id="beforePhotoPreview" class="photo-grid"></div>
       </div>
-      <!-- 작업후 사진 (최대 30장 · 구글 드라이브 업로드) -->
+      <!-- 도장 사진 (최대 30장) -->
       <div class="photo-zone after form-group">
         <div class="photo-meta-row">
-          <label class="form-label" style="margin:0;">📸 작업후 사진 (최대 30장 · 드라이브 저장)</label>
+          <label class="form-label" style="margin:0;">🎨 도장 사진 (최대 30장)</label>
           <span id="afterCountBadge" class="photo-count">0 / 30장</span>
         </div>
         <input type="file" id="afterPhotoInput" accept="image/*" multiple>
@@ -1092,9 +1092,9 @@
       <label class="form-label">사진 링크 넣기 (구글 드라이브)</label>
       <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:13px;">
         <label style="display:flex; align-items:center; gap:5px; font-weight:700;"><input type="checkbox" id="smsPhotoAllBox"> <span id="smsPhotoAllLbl">전체 사진 폴더</span></label>
-        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoCond" data-pk="condition"> <span id="smsPhotoCondLbl">컨디션</span></label>
-        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoBefore" data-pk="before"> <span id="smsPhotoBeforeLbl">작업전</span></label>
-        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoAfter" data-pk="after"> <span id="smsPhotoAfterLbl">작업후</span></label>
+        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoCond" data-pk="condition"> <span id="smsPhotoCondLbl">컨디션 체크</span></label>
+        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoBefore" data-pk="before"> <span id="smsPhotoBeforeLbl">판금</span></label>
+        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" id="smsPhotoAfter" data-pk="after"> <span id="smsPhotoAfterLbl">도장</span></label>
       </div>
       <div id="smsPhotoNote" class="stat-sub" style="margin-top:4px; color:#6b7280;">"전체 사진 폴더"는 링크 1개로 모든 사진을, 종류별 체크는 선택한 종류의 폴더 링크를 붙입니다. 링크를 받은 사람은 누구나 볼 수 있습니다.</div>
     </div>
@@ -1249,7 +1249,7 @@
   const STATUS_LIST = ['입고·견적 대기', '판금 진행', '도장 진행', '조립 대기', '출고 대기·완료'];
   // 공정상태 → 담당자 자동 배정 (여기에 없는 공정은 기존 담당자 유지)
   const STATUS_TECH_MAP = {
-    '판금 진행': '판금부 최성윤 팀장',
+    '판금 진행': '판금부 최성운',
     '도장 진행': '도장부 강신철'
   };
   const DAMAGE_PARTS = [
@@ -1303,7 +1303,7 @@
       rental: false,
       rentalInfo: '',
       status: '입고·견적 대기',
-      tech: '판금부 최성윤 팀장',
+      tech: '판금부 최성운',
       dueDate: '',
       estimate: '',
       damages: ['앞범퍼', '앞 팬더 (운전석)'],
@@ -1357,7 +1357,7 @@
       rental: true,
       rentalInfo: '아반떼 CN7 / 72허 4410',
       status: '판금 진행',
-      tech: '판금부 최성윤 팀장',
+      tech: '판금부 최성운',
       dueDate: '2026-11-25',
       estimate: '1,350,000',
       damages: ['앞범퍼', '헤드라이트 (운전석)'],
@@ -1798,7 +1798,7 @@
   }
   /* ===== 작업자 사진 등록 알림 (작업자 앱에서 사진이 올라오면 이 화면 맨 위에 표시) ===== */
   const PHOTO_NOTICE_KEY = 'ACRO_PHOTO_NOTICES_V1';
-  const PHOTO_KIND_LABEL = { condition: '컨디션', before: '작업 전', after: '작업 후' };
+  const PHOTO_KIND_LABEL = { condition: '컨디션 체크', before: '판금', after: '도장' };
   const BASE_TITLE = document.title.replace(/^\(\d+\)\s*/, '');
   function photoCountsOf(v) {
     const dl = buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks) || {};
@@ -1932,9 +1932,9 @@
     return Array.from(map.values());
   }
   function sanitizeTechName(tech) {
-    if (!tech) return '판금부 최성윤 팀장';
+    if (!tech) return '판금부 최성운';
     const t = String(tech).trim();
-    if (t === '이판금 팀장') return '판금부 최성윤 팀장';
+    if (t === '이판금 팀장' || t === '판금부 최성윤 팀장' || t === '최성윤 팀장' || t === '최성윤') return '판금부 최성운';   // 예전 이름 자동 변환
     if (t === '박도장 실장') return '도장부 강신철';
     if (t === '김정비 반장' || t === '최진단 주임') return '정비부 이성제 팀장';
     return t;
@@ -2306,9 +2306,9 @@
         ? `<div class="damage-tags">${v.damages.map(d => `<span class="d-tag">${escapeHtml(d)}</span>`).join('')}</div>`
         : '';
       const thumbs = [
-        ...(v.conditionPhotos || []).map((p, i) => ({ item: p, label: '컨디션', cls: 'cond', kind: 'condition', idx: i })),
-        ...(v.beforePhotos || []).map((p, i) => ({ item: p, label: '작업전', cls: '', kind: 'before', idx: i })),
-        ...(v.afterPhotos || []).map((p, i) => ({ item: p, label: '작업후', cls: '', kind: 'after', idx: i }))
+        ...(v.conditionPhotos || []).map((p, i) => ({ item: p, label: '컨디션 체크', cls: 'cond', kind: 'condition', idx: i })),
+        ...(v.beforePhotos || []).map((p, i) => ({ item: p, label: '판금', cls: '', kind: 'before', idx: i })),
+        ...(v.afterPhotos || []).map((p, i) => ({ item: p, label: '도장', cls: '', kind: 'after', idx: i }))
       ];
       const photoHtml = thumbs.length
         ? `<div class="v-photos-preview">${thumbs.map(t => {
@@ -2765,8 +2765,8 @@
       `;
     }).join('');
     document.getElementById('conditionPhotoPreview').innerHTML = renderGrid(state.tempConditionPhotos, 'condition', '컨디션 체크');
-    document.getElementById('beforePhotoPreview').innerHTML = renderGrid(state.tempBeforePhotos, 'before', '작업전');
-    document.getElementById('afterPhotoPreview').innerHTML = renderGrid(state.tempAfterPhotos, 'after', '작업후');
+    document.getElementById('beforePhotoPreview').innerHTML = renderGrid(state.tempBeforePhotos, 'before', '판금');
+    document.getElementById('afterPhotoPreview').innerHTML = renderGrid(state.tempAfterPhotos, 'after', '도장');
   }
   function removeTempPhoto(kind, idx) {
     const arr = getTempPhotoArray(kind);
@@ -3132,9 +3132,9 @@
   const SMS_PHOTO_MAX = 3;
   const SMS_PHOTO_MARK = '\n\n▶ 사진 보기';
   const SMS_PHOTO_KINDS = [
-    { key: 'condition', label: '컨디션', cb: 'smsPhotoCond', lbl: 'smsPhotoCondLbl' },
-    { key: 'before', label: '작업전', cb: 'smsPhotoBefore', lbl: 'smsPhotoBeforeLbl' },
-    { key: 'after', label: '작업후', cb: 'smsPhotoAfter', lbl: 'smsPhotoAfterLbl' }
+    { key: 'condition', label: '컨디션 체크', cb: 'smsPhotoCond', lbl: 'smsPhotoCondLbl' },
+    { key: 'before', label: '판금', cb: 'smsPhotoBefore', lbl: 'smsPhotoBeforeLbl' },
+    { key: 'after', label: '도장', cb: 'smsPhotoAfter', lbl: 'smsPhotoAfterLbl' }
   ];
   function smsPhotoLinks(v) {
     const dl = buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks) || {};
@@ -3584,7 +3584,7 @@
     const v = state.vehicles.find(item => item.id === vehicleId);
     if (!v) return;
     const rawArr = kind === 'condition' ? v.conditionPhotos : (kind === 'before' ? v.beforePhotos : v.afterPhotos);
-    const label = kind === 'condition' ? '차량 컨디션 체크' : (kind === 'before' ? '작업전' : '작업후');
+    const label = kind === 'condition' ? '차량 컨디션 체크' : (kind === 'before' ? '판금' : '도장');
     if (!rawArr || !rawArr[idx]) return;
     const norm = normalizePhotoItem(rawArr[idx], kind);
     if (!norm) return;
