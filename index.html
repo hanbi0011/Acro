@@ -709,6 +709,10 @@
   .res-head strong { font-size:15px; }
   .res-card { border:1px solid #fde68a; background:#fffdf5; border-radius:var(--radius-sm); padding:11px; margin-top:8px; display:flex; flex-direction:column; gap:6px; }
   .res-card .v-plate { font-size:17px; }
+  .res-photos { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .res-photos a { display:block; width:54px; height:54px; border-radius:8px; overflow:hidden; background:#e5e7eb; }
+  .res-photos img { width:100%; height:100%; object-fit:cover; display:block; }
+  .res-photos .res-more { font-size:12px; font-weight:700; color:#6b7280; padding:0 4px; }
   .pill.dday { background:#fef3c7; color:#92400e; }
   .pill.dday.today { background:#dcfce7; color:#166534; }
   .pill.dday.over { background:#fee2e2; color:#b91c1c; }
@@ -1013,7 +1017,7 @@ input::placeholder,textarea::placeholder{color:#7b8798}
           <label class="form-label">공정 상태</label>
           <select id="fStatus">
             <option value="예약">예약 (예약차 입고란으로 이동)</option>
-            <option value="입고·견적 대기">입고·견적 대기</option>
+            <option value="입고·견적 대기" selected>입고·견적 대기</option>
             <option value="판금 진행">판금 진행</option>
             <option value="도장 진행">도장 진행</option>
             <option value="조립 대기">조립 대기</option>
@@ -1554,6 +1558,7 @@ input::placeholder,textarea::placeholder{color:#7b8798}
     pendingWrites: 0
   };
   let reservations = [];      // 예약차 입고란 목록
+  let resPhotos = {};         // 예약차 사진 {예약ID: {condition:[], before:[], after:[]}} (사진 서버에 보관)
   let convertResId = '';      // 입고 처리 중인 예약 ID
   let resFlushed = false;     // 미전송 예약 재전송은 접속 후 1회만
   function formatMileageValue(val) {
@@ -1896,6 +1901,7 @@ input::placeholder,textarea::placeholder{color:#7b8798}
           flushUnsyncedReservations();
         }
         renderAll();
+        loadResPhotos();
         if (!silent) showToast(`시트/드라이브 데이터를 불러왔습니다. (${state.vehicles.length}대, 예약 ${reservations.length}대)`);
       })
       .catch(() => {
@@ -3139,7 +3145,7 @@ input::placeholder,textarea::placeholder{color:#7b8798}
     } else {
       state.vehicles.unshift(payload);
       if (convertResId) {            // 예약차 입고 처리: 예약 목록에서 제거
-        removeReservation(convertResId);
+        removeReservation(convertResId, true);   // 사진은 차량으로 이어지므로 유지
         convertResId = '';
       }
       showToast(`신규 차량이 입고 등록되었습니다. (R/O #${payload.roNo})`);
@@ -3155,10 +3161,15 @@ input::placeholder,textarea::placeholder{color:#7b8798}
     }
   }
   // 공정 상태를 '예약'으로 바꾸면 차량 목록에서 빠지고 상단 [예약차 입고란]으로 이동
-  function vehiclePhotoCount(v) {
-    const dl = buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks) || {};
-    return ['condition', 'before', 'after'].reduce((n, k) => n + (Array.isArray(dl[k]) ? dl[k].filter(u => /^https?:/.test(u)).length : 0), 0);
+  function vehiclePhotosByKind(v) {   // 종류별 사진 목록
+    const dl = (v && buildDriveLinksFromPhotos(v.conditionPhotos, v.beforePhotos, v.afterPhotos, v.driveLinks)) || {};
+    return {
+      condition: hydratePhotosFromDriveLinks(v.conditionPhotos, dl.condition, 'condition'),
+      before: hydratePhotosFromDriveLinks(v.beforePhotos, dl.before, 'before'),
+      after: hydratePhotosFromDriveLinks(v.afterPhotos, dl.after, 'after')
+    };
   }
+  const isR2Photo = p => !!(PHOTO_ENDPOINT && String(p && (p.url || p.driveUrl) || '').indexOf(PHOTO_ENDPOINT + '/p/') === 0);
   function reservationFromVehicle(v) {
     const memoParts = [];
     if (v.damages && v.damages.length) memoParts.push(v.damages.join(', '));
@@ -3181,16 +3192,25 @@ input::placeholder,textarea::placeholder{color:#7b8798}
   }
   // 반환: true=예약으로 이동함, false=취소
   function moveVehicleToReservation(v, existingInList) {
-    const n = existingInList ? vehiclePhotoCount(v) : 0;
-    const warn = n > 0 ? `\n\n⚠ 등록된 사진 ${n}장은 예약차로 옮겨지지 않고 삭제됩니다. 복구할 수 없습니다.` : '';
-    if (!confirm(`'${v.plate}' 차량을 예약차 입고란으로 이동할까요?\n차량 목록에서는 빠지고, 입고 때 [입고로 전환]으로 다시 등록합니다.${warn}`)) return false;
+    const byKind = vehiclePhotosByKind(v);
+    const all = ['condition', 'before', 'after'].reduce((a, k) => a.concat(byKind[k].map(p => ({ ...p, kind: k }))), []);
+    const keep = all.filter(isR2Photo);
+    const lost = existingInList ? all.length - keep.length : 0;   // 예전 구글 드라이브 사진은 차량 삭제 때 함께 지워짐
+    const warn = lost > 0 ? `\n\n⚠ 예전 구글 드라이브 사진 ${lost}장은 예약차로 옮겨지지 않고 삭제됩니다.` : '';
+    const keepMsg = keep.length ? `\n사진 ${keep.length}장은 예약차에 그대로 유지됩니다.` : '';
+    if (!confirm(`'${v.plate}' 차량을 예약차 입고란으로 이동할까요?\n차량 목록에서는 빠지고, 입고 때 [입고로 전환]으로 다시 등록합니다.${keepMsg}${warn}`)) return false;
     const r = reservationFromVehicle(v);
     reservations.push(r);
     saveReservations();
     pushReservation(r);
+    if (keep.length) {
+      const m = {};
+      keep.forEach(p => { (m[p.kind] = m[p.kind] || []).push({ url: p.url || p.driveUrl, name: p.name || '', kind: p.kind }); });
+      resPhotos[r.id] = m;
+      saveResPhotoMeta(r.id, keep.map(p => ({ url: p.url || p.driveUrl, name: p.name || '', kind: p.kind })));
+    }
     if (existingInList) {
       state.vehicles = state.vehicles.filter(x => x.id !== v.id);
-      deleteR2Photos(r2IdsOfPhotos(v));
       if ((state.config.syncEndpoint || '').trim()) {
         postToBackend({ action: 'deleteVehicle', id: v.id }).catch(() => showToast('시트에서 차량 삭제 실패 - 다시 시도하세요'));
       }
@@ -3311,7 +3331,7 @@ input::placeholder,textarea::placeholder{color:#7b8798}
     });
     return out;
   }
-  const APP_VERSION = '2026-12-26 예약이동판';
+  const APP_VERSION = '2026-12-26 예약사진판';
   const smsFolderCache = {};
   const smsFolderFail = {};   // key -> 'noendpoint' | 'error'
   // 사진 보기 링크(사진 서버) / 구글 드라이브 폴더 링크(예전 방식): 문자열=링크, ''=사용 불가(개별 링크로 대체), null=불러오는 중
@@ -3866,7 +3886,39 @@ input::placeholder,textarea::placeholder{color:#7b8798}
     resFlushed = true;
     reservations.filter(r => !r._synced).forEach(pushReservation);
   }
-  function removeReservation(id) {
+  // ----- 예약차 사진 (사진 서버에 보관, 입고로 전환하면 차량 사진으로 이어짐) -----
+  function resPhotoItems(resId) {
+    const m = resPhotos[resId] || {};
+    return ['condition', 'before', 'after'].reduce((a, k) => a.concat((m[k] || []).map(p => ({ ...p, kind: k }))), []);
+  }
+  function resPhotoThumb(url) {
+    const u = String(url || '');
+    return /\/p\/[a-z0-9]{10,40}\.jpg$/.test(u) ? u.replace(/\.jpg$/, '_t.jpg') : u;
+  }
+  function loadResPhotos() {
+    if (!PHOTO_ENDPOINT || state.config.role !== 'ADMIN' || !getAuthToken()) return;
+    fetch(PHOTO_ENDPOINT + '/res-photos', { headers: { 'Authorization': 'Bearer ' + getAuthToken() }, cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && d.ok && d.map) { resPhotos = d.map; renderReservations(); } })
+      .catch(() => {});
+  }
+  function saveResPhotoMeta(resId, items) {
+    if (!PHOTO_ENDPOINT) return Promise.resolve();
+    return fetch(PHOTO_ENDPOINT + '/res-photos/set', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + getAuthToken(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resId: resId, items: items })
+    }).then(r => r.json()).catch(() => null);
+  }
+  function removeReservation(id, keepPhotos) {
+    const phItems = resPhotoItems(id);
+    if (phItems.length) {
+      if (!keepPhotos) {   // 예약 자체를 삭제하는 경우: 사진 파일도 삭제 (입고로 전환할 때는 사진이 차량으로 넘어가므로 유지)
+        deleteR2Photos(phItems.map(p => (String(p.url).match(/\/p\/([a-z0-9]{10,40})\.jpg$/) || [])[1]).filter(Boolean));
+      }
+      delete resPhotos[id];
+      saveResPhotoMeta(id, []);
+    }
     reservations = reservations.filter(r => r.id !== id);
     saveReservations();
     if (hasEndpoint()) {
@@ -3917,6 +3969,7 @@ input::placeholder,textarea::placeholder{color:#7b8798}
           <div><strong>보험사:</strong> ${escapeHtml(r.insurance || '-')} ${r.claimNo ? '(' + escapeHtml(r.claimNo) + ')' : ''}</div>
         </div>
         ${r.memo ? `<div class="v-memo">${escapeHtml(r.memo)}</div>` : ''}
+        ${(() => { const pi = isPartner ? [] : resPhotoItems(r.id); return pi.length ? `<div class="res-photos">${pi.slice(0, 6).map(p => `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener"><img loading="lazy" src="${escapeHtml(resPhotoThumb(p.url))}" alt=""></a>`).join('')}${pi.length > 6 ? `<span class="res-more">+${pi.length - 6}</span>` : ''}</div><div class="stat-sub">📷 사진 ${pi.length}장</div>` : ''; })()}
         ${isPartner ? '' : `<div class="res-actions">
           <button type="button" class="small accent btn-res-convert" data-rid="${escapeHtml(r.id)}">입고로 전환</button>
           <button type="button" class="small btn-res-edit" data-rid="${escapeHtml(r.id)}">수정</button>
@@ -3990,8 +4043,20 @@ input::placeholder,textarea::placeholder{color:#7b8798}
     document.getElementById('fInsurance').value = d.insurance || '';
     document.getElementById('fClaimNo').value = d.claimNo || '';
     document.getElementById('fMemo').value = d.memo || '';
+    let carried = 0;
+    if (resId) {   // 예약차에 올린 사진을 입고 창으로 가져옴
+      const items = resPhotoItems(resId);
+      if (items.length) {
+        const pick = k => items.filter(p => p.kind === k).map(p => normalizePhotoItem(p, k)).filter(Boolean).slice(0, MAX_PHOTOS_PER_TYPE);
+        state.tempConditionPhotos = pick('condition');
+        state.tempBeforePhotos = pick('before');
+        state.tempAfterPhotos = pick('after');
+        carried = state.tempConditionPhotos.length + state.tempBeforePhotos.length + state.tempAfterPhotos.length;
+        renderPhotoPreviews();
+      }
+    }
     showToast(resId
-      ? '예약 정보를 신규 입고 창으로 옮겼습니다. 저장하면 입고 처리되고 예약은 자동 삭제됩니다.'
+      ? '예약 정보' + (carried ? `와 사진 ${carried}장` : '') + '을 신규 입고 창으로 옮겼습니다. 저장하면 입고 처리되고 예약은 자동 삭제됩니다.'
       : '입력한 정보를 신규 입고 창으로 옮겼습니다.');
   }
   function convertReservation(id) {
@@ -4041,8 +4106,8 @@ input::placeholder,textarea::placeholder{color:#7b8798}
       const ed = e.target.closest('.btn-res-edit');
       if (ed) { openReservationModal(ed.getAttribute('data-rid')); return; }
       const del = e.target.closest('.btn-res-del');
-      if (del && confirm('해당 예약을 삭제하시겠습니까?')) {
-        removeReservation(del.getAttribute('data-rid'));
+      if (del && confirm('해당 예약을 삭제하시겠습니까?' + (resPhotoItems(del.getAttribute('data-rid')).length ? '\n\n⚠ 예약차에 올린 사진도 함께 삭제됩니다.' : ''))) {
+        removeReservation(del.getAttribute('data-rid'), false);
         renderReservations();
         showToast('예약이 삭제되었습니다.');
       }
