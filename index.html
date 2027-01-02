@@ -13,6 +13,50 @@
 <link id="appleTouchIconLink" rel="apple-touch-icon" href="">
 <link id="faviconLink" rel="icon" href="">
 <link id="manifestLink" rel="manifest" href="">
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const list = document.getElementById('vehicleList');
+  if (!list) return;
+  const day = 86400000, kst = 9 * 3600000;
+  function refreshDays() {
+    const today = Math.floor((Date.now() + kst) / day);
+    for (const card of list.querySelectorAll('article.v-card')) {
+      const done = card.querySelector('.v-top > .pill')?.textContent.trim() === '출고 대기·완료';
+      for (const label of card.querySelectorAll('.v-meta > div > strong')) {
+        const due = label.textContent === '출고예정:';
+        if (!due && label.textContent !== '입고일:') continue;
+        const node = label.nextSibling;
+        if (!node || node.nodeType !== 3) continue;
+        const date = node.data.trim().slice(0, 10);
+        const stamp = Date.parse(date + 'T00:00:00Z');
+        const valid = Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10) === date;
+        const diff = stamp / day - today;
+        let text = '', color = '#475569', bg = '#f1f5f9';
+        if (!done && due) {
+          if (!valid) text = date === '-' || !date ? '미정' : '날짜 확인';
+          else if (diff < 0) { text = -diff + '일 지연'; color = '#b91c1c'; bg = '#fee2e2'; }
+          else if (diff <= 1) { text = diff ? '내일 출고' : '오늘 출고'; color = '#92400e'; bg = diff ? '#fef9c3' : '#ffedd5'; }
+          else { text = diff + '일 남음'; color = '#047857'; bg = '#d1fae5'; }
+        } else if (!done && valid && diff <= 0) text = diff ? -diff + '일 경과' : '오늘 입고';
+        if (valid) node.data = ' ' + date;
+        const badge = label.parentElement.querySelector('.acro-days') || document.createElement('span');
+        if (!text) { badge.remove(); continue; }
+        badge.className = 'acro-days';
+        badge.textContent = text;
+        badge.style.cssText = 'display:inline-block;margin-left:5px;padding:2px 6px;border-radius:6px;font-size:12px;font-weight:700;white-space:nowrap;color:' + color + ';background:' + bg;
+        if (!badge.parentElement) label.parentElement.append(badge);
+      }
+    }
+  }
+  new MutationObserver(refreshDays).observe(list, {childList:true});
+  document.addEventListener('visibilitychange', refreshDays);
+  function midnight() {
+    refreshDays();
+    setTimeout(midnight, day - (Date.now() + kst) % day + 100);
+  }
+  midnight();
+});
+</script>
 <style>
   :root {
     --bg: #f3f4f6;
