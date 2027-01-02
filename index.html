@@ -4456,6 +4456,54 @@ sync();
   const original=launch.onclick;
   launch.onclick=()=>{if(!getAuthToken()){showToast('관리자 로그인이 필요합니다.');return}original();attach()};
   document.addEventListener('visibilitychange',()=>{if(!allowed())dismiss()});
+  // Vehicle-matched parts board. Only confirmed, synchronized quantities are counted.
+  ;(() => {
+    const source='acro_parts_io_fleet_v13';
+    const clean=x=>String(x||'').replace(/[\s-]/g,'').toUpperCase();
+    let last=new Map(),news=[],open=false;
+    function collect(){
+      const cars=JSON.parse(localStorage.getItem(source)||'{}').cars||{};
+      const pairs=Object.entries(cars).filter(([k,r])=>r&&!k.startsWith('재고-')&&Array.isArray(r.items));
+      const next=new Map();
+      const rows=state.vehicles.map(v=>{
+        const p=clean(v.plate),matched=p&&p.length>4?pairs.filter(([k,r])=>clean(r.meta?.carNo||k)===p):[];
+        const r=matched[0]?.[1],base=[v.plate,v.model,v.tech||'미배정',v.status];
+        if(!r)return [...base,'연결 자료 없음','','',''];
+        if(matched.length!==1||state.vehicles.filter(x=>clean(x.plate)===p).length!==1||(clean(v.vin)&&clean(r.meta?.vin)&&clean(v.vin)!==clean(r.meta.vin)))return [...base,'차량 대조 필요','','',''];
+        if(r.dirty){if(last.has(v.id))next.set(v.id,last.get(v.id));return [...base,'동기화 대기','','','']}
+        const lines=r.items.filter(t=>+t.quoteQty>0||+t.inQty>0),received=lines.filter(t=>+t.inQty>0);
+        const pending=lines.filter(t=>Number(t.quoteQty)>Number(t.inQty||0));
+        const name=t=>t.koName||t.rawName||t.code||'품명 미정';
+        const qty=received.reduce((n,t)=>n+Number(t.inQty),0);
+        if(last.has(v.id)&&qty>last.get(v.id)){
+          const msg=v.plate+' · '+base[2]+' · 부품 입고 수량 +'+(qty-last.get(v.id))+'개';
+          news.unshift(msg);news=news.slice(0,10);showToast(msg);
+        }
+        next.set(v.id,qty);
+        const status=!lines.length?'품목 없음':!qty?'입고 대기':pending.length?'부분 입고':lines.every(t=>+t.quoteQty>0)?'견적분 입고 완료':'입고 있음 · 견적 확인';
+        return [...base,status,qty,received.map(t=>name(t)+' ×'+t.inQty).join(' / '),pending.map(t=>name(t)+' ×'+(t.quoteQty-(+t.inQty||0))).join(' / ')];
+      });last=next;return rows.sort((a,b)=>Number(b[5])-Number(a[5]));
+    }
+    function update(){
+      if(!allowed()){last.clear();news=[];return}
+      const office=get('#office');if(!office)return;
+      let area=get('#receiptBoard');if(!area){area=document.createElement('div');area.id='receiptBoard';office.append(area)}
+      let rows;try{rows=collect()}catch{area.textContent='부품 자료를 읽지 못했습니다. 부품 입출고 화면의 동기화를 확인하세요.';return}
+      const head=['차량번호','차종','담당자','공정','부품 상태','누적 입고수량','입고 품목','미입고 잔량'];
+      area.innerHTML='<hr style="border:0;border-top:1px solid #dae3ec"><div class="row"><strong>부품 입고 작업현황 · 입고 기록 '+rows.filter(r=>r[5]>0).length+'대</strong><button type="button" class="primary">'+(open?'접기':'차량별 보기')+'</button><button type="button">엑셀용 CSV 저장</button></div>'+news.map(n=>'<div class="green">'+E(n)+'</div>').join('')+'<small>이 브라우저에 동기화된 누적 수량입니다. 다른 기기 입고는 부품 입출고에서 동기화한 후 반영됩니다. 재입고 차량은 이전 수리 내역을 확인하세요.</small>';
+      const buttons=area.querySelectorAll('button');buttons[0].onclick=()=>{open=!open;update()};
+      buttons[1].onclick=()=>{
+        if(!allowed())return;
+        const cell=x=>{let s=String(x??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+        const csv=[head,...rows].map(r=>r.map(cell).join(',')).join('\r\n');
+        const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));a.download='ACRO_부품입고_작업현황_'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      };
+      if(open)area.insertAdjacentHTML('beforeend','<div class="scroll"><table><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map((x,i)=>'<td style="max-width:320px;white-space:normal">'+(i===4?tag(x,r[5]>0?'green':'gold'):E(x))+'</td>').join('')+'</tr>').join('')+'</table></div>');
+    }
+    new MutationObserver(update).observe(root,{childList:true});
+    window.addEventListener('storage',e=>{if(e.key===source)update()});
+    document.addEventListener('visibilitychange',update);
+  })();
 })();
 })();
 })();
